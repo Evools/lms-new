@@ -1,44 +1,46 @@
 import {
+  AlignmentType,
+  BorderStyle,
   Document,
   Packer,
   Paragraph,
+  ShadingType,
   Table,
   TableCell,
   TableRow,
   TextRun,
-  AlignmentType,
   WidthType,
-  BorderStyle,
-  ShadingType,
-} from "docx";
-import { StudentPeriodStatsDTO, AttendancePeriodStatsDTO } from "../actions";
+} from "docx"
+import { AttendancePeriodStatsDTO, StudentPeriodStatsDTO } from "../actions"
 
 export interface AttendanceDocxOptions {
-  groupName: string;
-  startDate: string;
-  endDate: string;
-  periodLabel: string;
-  subjectName: string;
-  teacherName?: string | null;
-  curatorName?: string | null;
-  monitorName?: string | null;
-  stats: AttendancePeriodStatsDTO;
-  students: StudentPeriodStatsDTO[];
+  groupName: string
+  startDate: string
+  endDate: string
+  periodLabel: string
+  subjectName: string
+  teacherName?: string | null
+  curatorName?: string | null
+  monitorName?: string | null
+  stats: AttendancePeriodStatsDTO
+  students: StudentPeriodStatsDTO[]
 }
 
 function formatDateRu(ymdStr: string): string {
-  if (!ymdStr) return "—";
-  const parts = ymdStr.split("-").map(Number);
-  if (parts.length !== 3 || isNaN(parts[0])) return ymdStr;
-  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (!ymdStr) return "—"
+  const parts = ymdStr.split("-").map(Number)
+  if (parts.length !== 3 || isNaN(parts[0])) return ymdStr
+  const d = new Date(parts[0], parts[1] - 1, parts[2])
   return d.toLocaleDateString("ru-RU", {
     day: "numeric",
     month: "long",
     year: "numeric",
-  });
+  })
 }
 
-export async function exportAttendanceDocx(options: AttendanceDocxOptions): Promise<void> {
+export async function exportAttendanceDocx(
+  options: AttendanceDocxOptions
+): Promise<void> {
   const {
     groupName,
     startDate,
@@ -50,7 +52,7 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
     monitorName,
     stats,
     students,
-  } = options;
+  } = options
 
   const tableBorders = {
     top: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
@@ -59,14 +61,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
     right: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
     insideHorizontal: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
     insideVertical: { style: BorderStyle.SINGLE, size: 4, color: "000000" },
-  };
+  }
 
   const cellMargins = {
     top: 80,
     bottom: 80,
     left: 100,
     right: 100,
-  };
+  }
 
   // Header row
   const headerRow = new TableRow({
@@ -79,7 +81,9 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: "№", bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({ text: "№", bold: true, size: 18, font: "Calibri" }),
+            ],
           }),
         ],
       }),
@@ -90,7 +94,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.LEFT,
-            children: [new TextRun({ text: "Ф.И.О. учащегося", bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: "Ф.И.О. учащегося",
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -101,7 +112,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: "Всего пар", bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: "Всего пар",
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -112,7 +130,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: "Был", bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: "Был",
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -123,7 +148,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: "Н/Б (неув)", bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: "Н/Б (неув)",
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -134,7 +166,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: "Опоздал", bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: "Опоздал",
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -145,7 +184,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: "Уважит.", bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: "Уважит.",
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -156,12 +202,19 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: "% Посещ.", bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: "% Посещ.",
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
     ],
-  });
+  })
 
   // Student rows
   const studentRows = students.map((st, idx) => {
@@ -172,7 +225,13 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
           children: [
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              children: [new TextRun({ text: String(idx + 1), size: 18, font: "Calibri" })],
+              children: [
+                new TextRun({
+                  text: String(idx + 1),
+                  size: 18,
+                  font: "Calibri",
+                }),
+              ],
             }),
           ],
         }),
@@ -182,9 +241,21 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
             new Paragraph({
               alignment: AlignmentType.LEFT,
               children: [
-                new TextRun({ text: st.studentName, size: 18, font: "Calibri" }),
+                new TextRun({
+                  text: st.studentName,
+                  size: 18,
+                  font: "Calibri",
+                }),
                 ...(st.isMonitor
-                  ? [new TextRun({ text: " (староста)", italics: true, size: 16, color: "666666", font: "Calibri" })]
+                  ? [
+                      new TextRun({
+                        text: " (староста)",
+                        italics: true,
+                        size: 16,
+                        color: "666666",
+                        font: "Calibri",
+                      }),
+                    ]
                   : []),
               ],
             }),
@@ -195,7 +266,13 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
           children: [
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              children: [new TextRun({ text: String(st.totalLessons), size: 18, font: "Calibri" })],
+              children: [
+                new TextRun({
+                  text: String(st.totalLessons),
+                  size: 18,
+                  font: "Calibri",
+                }),
+              ],
             }),
           ],
         }),
@@ -204,7 +281,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
           children: [
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              children: [new TextRun({ text: String(st.presentCount), size: 18, bold: true, font: "Calibri" })],
+              children: [
+                new TextRun({
+                  text: String(st.presentCount),
+                  size: 18,
+                  bold: true,
+                  font: "Calibri",
+                }),
+              ],
             }),
           ],
         }),
@@ -230,7 +314,13 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
           children: [
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              children: [new TextRun({ text: String(st.lateCount), size: 18, font: "Calibri" })],
+              children: [
+                new TextRun({
+                  text: String(st.lateCount),
+                  size: 18,
+                  font: "Calibri",
+                }),
+              ],
             }),
           ],
         }),
@@ -239,7 +329,13 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
           children: [
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              children: [new TextRun({ text: String(st.excusedCount), size: 18, font: "Calibri" })],
+              children: [
+                new TextRun({
+                  text: String(st.excusedCount),
+                  size: 18,
+                  font: "Calibri",
+                }),
+              ],
             }),
           ],
         }),
@@ -248,13 +344,20 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
           children: [
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              children: [new TextRun({ text: `${st.attendanceRate}%`, bold: true, size: 18, font: "Calibri" })],
+              children: [
+                new TextRun({
+                  text: `${st.attendanceRate}%`,
+                  bold: true,
+                  size: 18,
+                  font: "Calibri",
+                }),
+              ],
             }),
           ],
         }),
       ],
-    });
-  });
+    })
+  })
 
   // Footer / Total Row
   const totalRow = new TableRow({
@@ -266,7 +369,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.RIGHT,
-            children: [new TextRun({ text: "ИТОГО ПО ГРУППЕ:", bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: "ИТОГО ПО ГРУППЕ:",
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -276,7 +386,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: String(stats.totalLessons), bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: String(stats.totalLessons),
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -286,7 +403,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: String(stats.totalPresent), bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: String(stats.totalPresent),
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -296,7 +420,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: String(stats.totalAbsent), bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: String(stats.totalAbsent),
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -306,7 +437,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: String(stats.totalLate), bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: String(stats.totalLate),
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -316,7 +454,14 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: String(stats.totalExcused), bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: String(stats.totalExcused),
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
@@ -326,18 +471,25 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         children: [
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            children: [new TextRun({ text: `${stats.groupAttendanceRate}%`, bold: true, size: 18, font: "Calibri" })],
+            children: [
+              new TextRun({
+                text: `${stats.groupAttendanceRate}%`,
+                bold: true,
+                size: 18,
+                font: "Calibri",
+              }),
+            ],
           }),
         ],
       }),
     ],
-  });
+  })
 
   const mainTable = new Table({
     width: { size: 9600, type: WidthType.DXA },
     borders: tableBorders,
     rows: [headerRow, ...studentRows, totalRow],
-  });
+  })
 
   // Signatures table (2 columns: Master & Vice Director)
   const signaturesTable = new Table({
@@ -359,16 +511,39 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
             children: [
               new Paragraph({
                 children: [
-                  new TextRun({ text: "Мастер (куратор) группы:", bold: true, size: 18, font: "Calibri" }),
+                  new TextRun({
+                    text: "Мастер (куратор) группы:",
+                    bold: true,
+                    size: 18,
+                    font: "Calibri",
+                  }),
                 ],
               }),
               new Paragraph({
                 children: [
-                  new TextRun({ text: curatorName || "Вопольский В. В.", size: 18, font: "Calibri" }),
+                  new TextRun({
+                    text: curatorName || "Вопольский В. В.",
+                    size: 18,
+                    font: "Calibri",
+                  }),
                 ],
               }),
-              new Paragraph({ spacing: { before: 180 }, children: [new TextRun({ text: "____________________", size: 18 })] }),
-              new Paragraph({ children: [new TextRun({ text: "(роспись)", italics: true, size: 14, color: "666666" })] }),
+              new Paragraph({
+                spacing: { before: 180 },
+                children: [
+                  new TextRun({ text: "____________________", size: 18 }),
+                ],
+              }),
+              new Paragraph({
+                children: [
+                  new TextRun({
+                    text: "(роспись)",
+                    italics: true,
+                    size: 14,
+                    color: "666666",
+                  }),
+                ],
+              }),
             ],
           }),
           new TableCell({
@@ -377,22 +552,45 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
             children: [
               new Paragraph({
                 children: [
-                  new TextRun({ text: "Зам. директора по УВР:", bold: true, size: 18, font: "Calibri" }),
+                  new TextRun({
+                    text: "Зам. директора по УВР:",
+                    bold: true,
+                    size: 18,
+                    font: "Calibri",
+                  }),
                 ],
               }),
               new Paragraph({
                 children: [
-                  new TextRun({ text: "Бейшенова К. Ж.", size: 18, font: "Calibri" }),
+                  new TextRun({
+                    text: "Бейшенова Б. Ж.",
+                    size: 18,
+                    font: "Calibri",
+                  }),
                 ],
               }),
-              new Paragraph({ spacing: { before: 180 }, children: [new TextRun({ text: "____________________", size: 18 })] }),
-              new Paragraph({ children: [new TextRun({ text: "(роспись)", italics: true, size: 14, color: "666666" })] }),
+              new Paragraph({
+                spacing: { before: 180 },
+                children: [
+                  new TextRun({ text: "____________________", size: 18 }),
+                ],
+              }),
+              new Paragraph({
+                children: [
+                  new TextRun({
+                    text: "(роспись)",
+                    italics: true,
+                    size: 14,
+                    color: "666666",
+                  }),
+                ],
+              }),
             ],
           }),
         ],
       }),
     ],
-  });
+  })
 
   const doc = new Document({
     sections: [
@@ -400,9 +598,9 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         properties: {
           page: {
             margin: {
-              top: 500,    // ~9mm compact margin
+              top: 500, // ~9mm compact margin
               bottom: 500,
-              left: 570,   // ~10mm
+              left: 570, // ~10mm
               right: 570,
             },
           },
@@ -439,11 +637,38 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
             alignment: AlignmentType.CENTER,
             spacing: { after: 40 },
             children: [
-              new TextRun({ text: "Учебная группа: ", font: "Calibri", size: 17 }),
-              new TextRun({ text: `Группа ${groupName}`, bold: true, font: "Calibri", size: 17 }),
-              new TextRun({ text: "   |   Дисциплина: ", font: "Calibri", size: 17 }),
-              new TextRun({ text: subjectName, bold: true, font: "Calibri", size: 17 }),
-              ...(teacherName ? [new TextRun({ text: ` (${teacherName})`, font: "Calibri", size: 16, italics: true })] : []),
+              new TextRun({
+                text: "Учебная группа: ",
+                font: "Calibri",
+                size: 17,
+              }),
+              new TextRun({
+                text: `Группа ${groupName}`,
+                bold: true,
+                font: "Calibri",
+                size: 17,
+              }),
+              new TextRun({
+                text: "   |   Дисциплина: ",
+                font: "Calibri",
+                size: 17,
+              }),
+              new TextRun({
+                text: subjectName,
+                bold: true,
+                font: "Calibri",
+                size: 17,
+              }),
+              ...(teacherName
+                ? [
+                    new TextRun({
+                      text: ` (${teacherName})`,
+                      font: "Calibri",
+                      size: 16,
+                      italics: true,
+                    }),
+                  ]
+                : []),
             ],
           }),
           // Period info
@@ -471,16 +696,15 @@ export async function exportAttendanceDocx(options: AttendanceDocxOptions): Prom
         ],
       },
     ],
-  });
+  })
 
-  const blob = await Packer.toBlob(doc);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `Ведомость_посещаемости_${groupName}_${startDate}_${endDate}.docx`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const blob = await Packer.toBlob(doc)
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = `Ведомость_посещаемости_${groupName}_${startDate}_${endDate}.docx`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
 }
-
