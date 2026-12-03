@@ -260,6 +260,27 @@ export function ScholarshipView({
     setHasUnsavedChanges(false);
   };
 
+  // Clear all local scholarship_draft_* keys and refresh fresh data from DB
+  const handleClearLocalCache = () => {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("scholarship_draft_")) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch (e) {}
+
+    handleDiscardDraft();
+    setSaveSuccessMessage("Локальный кэш очищен, данные обновлены из базы");
+    setTimeout(() => setSaveSuccessMessage(null), 3500);
+    startTransition(() => {
+      router.refresh();
+    });
+  };
+
   // Navigation helper: loads month and group data from database
   const navigateTo = (newGroupId: string, newMonth: string) => {
     setSelectedGroupId(newGroupId);
@@ -697,6 +718,18 @@ export function ScholarshipView({
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Word (.docx)</span>
+              </Button>
+
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={handleClearLocalCache}
+                disabled={isPending}
+                className="h-7 px-2.5 gap-1 text-xs font-medium"
+                title="Очистить локальный кэш браузера (localStorage) и загрузить актуальные данные из базы"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Очистить кэш</span>
               </Button>
 
               <Button
