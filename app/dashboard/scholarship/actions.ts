@@ -20,11 +20,13 @@ export async function getScholarshipDataAction(groupIdParam?: string, monthParam
   const isTeacher = session.user.role === "TEACHER";
   const teacherId = session.user.id;
 
-  // Teachers can only view groups they curate or teach
+  // Teachers can only view groups they curate, class-teach, assist as additional teacher, or teach
   const groupWhereFilter = isTeacher
     ? {
         OR: [
           { curatorId: teacherId },
+          { classTeacherId: teacherId },
+          { additionalTeachers: { some: { teacherId } } },
           { groupSubjects: { some: { teacherId } } },
         ],
       }
@@ -142,6 +144,8 @@ export async function saveScholarshipRecordAction(data: {
         id: data.groupId,
         OR: [
           { curatorId: session.user.id },
+          { classTeacherId: session.user.id },
+          { additionalTeachers: { some: { teacherId: session.user.id } } },
           { groupSubjects: { some: { teacherId: session.user.id } } },
         ],
       },
