@@ -154,41 +154,67 @@ export function ScholarshipView({
   }, [hasUnsavedChanges]);
 
   // 2. Recovery: on group or month switch, check for any uncommitted local draft
+  // Never let a stale local draft overwrite a newer database record!
   useEffect(() => {
     if (typeof window === "undefined" || !selectedGroupId || !selectedMonth) return;
     try {
       const savedRaw = localStorage.getItem(draftKey);
-      if (savedRaw) {
-        const draft = JSON.parse(savedRaw);
-        if (draft && draft.gradesData && Object.keys(draft.gradesData).length > 0) {
-          setGradesData(draft.gradesData);
-          if (draft.rollNumbers) {
-            setRollNumbers((prev) => {
-              const merged = { ...prev, ...draft.rollNumbers };
-              // Ensure official DB roll numbers are never clobbered by a stale local draft
-              groups.forEach((g) => {
-                g.students.forEach((s) => {
-                  if (s.rollNumber) {
-                    merged[s.id] = String(s.rollNumber);
-                  }
-                });
+      if (!savedRaw) {
+        setRestoredFromDraft(false);
+        return;
+      }
+
+      const draft = JSON.parse(savedRaw);
+      const dbUpdatedAt = initialRecord?.updatedAt
+        ? new Date(initialRecord.updatedAt).getTime()
+        : 0;
+      const draftTimestamp = Number(draft?.timestamp || 0);
+
+      // If DB record is newer than (or equal to) local draft, discard stale draft
+      if (dbUpdatedAt > 0 && draftTimestamp <= dbUpdatedAt) {
+        localStorage.removeItem(draftKey);
+        setRestoredFromDraft(false);
+        return;
+      }
+
+      const hasNonEmptyDraftGrades =
+        draft?.gradesData &&
+        Object.values(draft.gradesData).some(
+          (subjMap: any) =>
+            subjMap &&
+            typeof subjMap === "object" &&
+            Object.values(subjMap).some((v) => String(v ?? "").trim() !== "")
+        );
+
+      if (hasNonEmptyDraftGrades) {
+        setGradesData(draft.gradesData);
+        if (draft.rollNumbers) {
+          setRollNumbers((prev) => {
+            const merged = { ...prev, ...draft.rollNumbers };
+            // Ensure official DB roll numbers are never clobbered by a stale local draft
+            groups.forEach((g) => {
+              g.students.forEach((s) => {
+                if (s.rollNumber) {
+                  merged[s.id] = String(s.rollNumber);
+                }
               });
-              return merged;
             });
-          }
-          if (draft.subjects && Array.isArray(draft.subjects) && draft.subjects.length > 0) {
-            setSubjects(draft.subjects);
-          }
-          setRestoredFromDraft(true);
-          setHasUnsavedChanges(true);
+            return merged;
+          });
         }
+        if (draft.subjects && Array.isArray(draft.subjects) && draft.subjects.length > 0) {
+          setSubjects(draft.subjects);
+        }
+        setRestoredFromDraft(true);
+        setHasUnsavedChanges(true);
       } else {
+        localStorage.removeItem(draftKey);
         setRestoredFromDraft(false);
       }
     } catch (e) {
       console.warn("Failed to check local draft", e);
     }
-  }, [selectedGroupId, selectedMonth, draftKey]);
+  }, [selectedGroupId, selectedMonth, draftKey, initialRecord?.updatedAt, groups]);
 
   // 3. Auto-save draft to localStorage whenever grades or roll numbers change (0 database load)
   useEffect(() => {
@@ -457,6 +483,7 @@ export function ScholarshipView({
         setHasUnsavedChanges(false);
         setSaveSuccessMessage("Ведомость успешно сохранена в базу данных");
         setTimeout(() => setSaveSuccessMessage(null), 3500);
+        router.refresh();
       } catch (err: any) {
         console.error("Save error:", err);
         alert(err?.message || "Ошибка при сохранении ведомости");
