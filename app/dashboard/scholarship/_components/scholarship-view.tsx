@@ -27,6 +27,21 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Award,
   BookMarked,
   CheckCircle2,
@@ -47,6 +62,7 @@ import {
   X,
   Hash,
   Loader2,
+  MoreHorizontal,
 } from "lucide-react";
 
 interface ScholarshipViewProps {
@@ -130,18 +146,43 @@ export function ScholarshipView({
   // Keyboard navigation & crosshair highlight
   const [activeCell, setActiveCell] = useState<{ studentIdx: number; subjectIdx: number } | null>(null);
 
-  // Save feedback state
+  // Save feedback & optimistic concurrency state
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
+  const [conflictError, setConflictError] = useState<string | null>(null);
+  const [lastLoadedUpdatedAt, setLastLoadedUpdatedAt] = useState<string | null>(
+    initialRecord?.updatedAt || null
+  );
+  const [lastEditedByName, setLastEditedByName] = useState<string | null>(
+    initialRecord?.lastEditedByName || null
+  );
 
-  // Add subject dialog
+  // Add / remove subject dialogs
   const [isAddSubjectOpen, setIsAddSubjectOpen] = useState(false);
+  const [subjectToRemove, setSubjectToRemove] = useState<string | null>(null);
 
-  // Local storage auto-draft state
-  const [restoredFromDraft, setRestoredFromDraft] = useState(false);
-  const draftKey = `scholarship_draft_${selectedGroupId}_${selectedMonth}`;
+  // Sync concurrency metadata if server props refresh
+  useEffect(() => {
+    setLastLoadedUpdatedAt(initialRecord?.updatedAt || null);
+    setLastEditedByName(initialRecord?.lastEditedByName || null);
+  }, [initialRecord?.updatedAt, initialRecord?.lastEditedByName]);
 
-  // 1. Protection: warn if user tries to close tab or leave with unsaved changes
+  // 1. Clean up any legacy localStorage drafts so stale browser data never overrides DB
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("scholarship_draft_")) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+  }, []);
+
+  // 2. Protection: warn if user tries to close tab or leave with unsaved changes
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       if (hasUnsavedChanges) {
@@ -153,95 +194,8 @@ export function ScholarshipView({
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  // 2. Recovery: on group or month switch, check for any uncommitted local draft
-  // Never let a stale local draft overwrite a newer database record!
-  useEffect(() => {
-    if (typeof window === "undefined" || !selectedGroupId || !selectedMonth) return;
-    try {
-      const savedRaw = localStorage.getItem(draftKey);
-      if (!savedRaw) {
-        setRestoredFromDraft(false);
-        return;
-      }
-
-      const draft = JSON.parse(savedRaw);
-      const dbUpdatedAt = initialRecord?.updatedAt
-        ? new Date(initialRecord.updatedAt).getTime()
-        : 0;
-      const draftTimestamp = Number(draft?.timestamp || 0);
-
-      // If DB record is newer than (or equal to) local draft, discard stale draft
-      if (dbUpdatedAt > 0 && draftTimestamp <= dbUpdatedAt) {
-        localStorage.removeItem(draftKey);
-        setRestoredFromDraft(false);
-        return;
-      }
-
-      const hasNonEmptyDraftGrades =
-        draft?.gradesData &&
-        Object.values(draft.gradesData).some(
-          (subjMap: any) =>
-            subjMap &&
-            typeof subjMap === "object" &&
-            Object.values(subjMap).some((v) => String(v ?? "").trim() !== "")
-        );
-
-      if (hasNonEmptyDraftGrades) {
-        setGradesData(draft.gradesData);
-        if (draft.rollNumbers) {
-          setRollNumbers((prev) => {
-            const merged = { ...prev, ...draft.rollNumbers };
-            // Ensure official DB roll numbers are never clobbered by a stale local draft
-            groups.forEach((g) => {
-              g.students.forEach((s) => {
-                if (s.rollNumber) {
-                  merged[s.id] = String(s.rollNumber);
-                }
-              });
-            });
-            return merged;
-          });
-        }
-        if (draft.subjects && Array.isArray(draft.subjects) && draft.subjects.length > 0) {
-          setSubjects(draft.subjects);
-        }
-        setRestoredFromDraft(true);
-        setHasUnsavedChanges(true);
-      } else {
-        localStorage.removeItem(draftKey);
-        setRestoredFromDraft(false);
-      }
-    } catch (e) {
-      console.warn("Failed to check local draft", e);
-    }
-  }, [selectedGroupId, selectedMonth, draftKey, initialRecord?.updatedAt, groups]);
-
-  // 3. Auto-save draft to localStorage whenever grades or roll numbers change (0 database load)
-  useEffect(() => {
-    if (typeof window === "undefined" || !selectedGroupId || !selectedMonth) return;
-    if (!hasUnsavedChanges) return;
-
-    try {
-      const draft = {
-        groupId: selectedGroupId,
-        month: selectedMonth,
-        subjects,
-        gradesData,
-        rollNumbers,
-        timestamp: Date.now(),
-      };
-      localStorage.setItem(draftKey, JSON.stringify(draft));
-    } catch (e) {
-      console.warn("Failed to auto-save local draft", e);
-    }
-  }, [gradesData, rollNumbers, subjects, selectedGroupId, selectedMonth, hasUnsavedChanges, draftKey]);
-
-  // Discard local draft and revert to database values
-  const handleDiscardDraft = () => {
-    try {
-      localStorage.removeItem(draftKey);
-    } catch (e) {}
-
+  // Reload fresh data from database (discarding any unsaved local edits)
+  const handleRefreshFromDb = () => {
     if (initialRecord?.gradesData) {
       const initial: Record<string, Record<string, string>> = {};
       Object.entries(initialRecord.gradesData).forEach(([studentId, item]) => {
@@ -256,26 +210,13 @@ export function ScholarshipView({
     } else {
       setGradesData({});
     }
-    setRestoredFromDraft(false);
+    if (initialRecord?.subjects && initialRecord.subjects.length > 0) {
+      setSubjects(initialRecord.subjects);
+    }
+    setConflictError(null);
     setHasUnsavedChanges(false);
-  };
-
-  // Clear all local scholarship_draft_* keys and refresh fresh data from DB
-  const handleClearLocalCache = () => {
-    try {
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith("scholarship_draft_")) {
-          keysToRemove.push(key);
-        }
-      }
-      keysToRemove.forEach((k) => localStorage.removeItem(k));
-    } catch (e) {}
-
-    handleDiscardDraft();
-    setSaveSuccessMessage("Локальный кэш очищен, данные обновлены из базы");
-    setTimeout(() => setSaveSuccessMessage(null), 3500);
+    setSaveSuccessMessage("Данные обновлены из базы");
+    setTimeout(() => setSaveSuccessMessage(null), 2500);
     startTransition(() => {
       router.refresh();
     });
@@ -487,20 +428,31 @@ export function ScholarshipView({
           };
         });
 
-        await saveScholarshipRecordAction({
+        const res = await saveScholarshipRecordAction({
           groupId: currentGroup.id,
           month: selectedMonth,
           monthLabel: formatMonthKeyToLabel(selectedMonth),
           subjects,
           gradesData: payloadGrades,
+          expectedUpdatedAt: lastLoadedUpdatedAt,
         });
 
-        // Clear local draft upon successful database save
-        try {
-          localStorage.removeItem(draftKey);
-        } catch (e) {}
+        if (res && !res.success && res.conflict) {
+          setConflictError(
+            res.error ||
+              "Ведомость была изменена другим пользователем. Нажмите «Обновить», чтобы загрузить актуальные оценки."
+          );
+          return;
+        }
 
-        setRestoredFromDraft(false);
+        if (res?.record?.updatedAt) {
+          setLastLoadedUpdatedAt(res.record.updatedAt);
+        }
+        if (res?.record?.lastEditedByName !== undefined) {
+          setLastEditedByName(res.record.lastEditedByName || null);
+        }
+
+        setConflictError(null);
         setHasUnsavedChanges(false);
         setSaveSuccessMessage("Ведомость успешно сохранена в базу данных");
         setTimeout(() => setSaveSuccessMessage(null), 3500);
@@ -723,25 +675,46 @@ export function ScholarshipView({
               <Button
                 size="xs"
                 variant="outline"
-                onClick={handleClearLocalCache}
+                onClick={handleRefreshFromDb}
                 disabled={isPending}
-                className="h-7 px-2.5 gap-1 text-xs font-medium"
-                title="Очистить локальный кэш браузера (localStorage) и загрузить актуальные данные из базы"
+                className="h-7 w-7 p-0"
+                title="Обновить данные из базы"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Очистить кэш</span>
               </Button>
 
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => window.print()}
-                className="h-7 px-2.5 gap-1 text-xs font-medium"
-                title="Печать 2 страниц ведомости и табеля (Ctrl+P)"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                <span>Печать</span>
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                      title="Дополнительные действия"
+                    />
+                  }
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52 text-xs">
+                  <DropdownMenuItem onClick={() => window.print()} className="gap-2 cursor-pointer">
+                    <Printer className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span>Печать (2 страницы)</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleQuickFillDemo} className="gap-2 cursor-pointer">
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
+                    <span>Заполнить демо-оценками</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={handleClearAllGrades}
+                    className="gap-2 cursor-pointer text-destructive focus:text-destructive"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Очистить все оценки</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               <Button
                 size="xs"
@@ -755,11 +728,11 @@ export function ScholarshipView({
             </div>
           </div>
 
-          {/* Row 2: Search, Filter Tabs, Summary Stats & Actions */}
+          {/* Row 2: Search, Filter Tabs, Avg Grade & Add Subject */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-xs">
             {/* Search & Filter pills */}
             <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative w-48">
+              <div className="relative w-44">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
                   value={searchQuery}
@@ -826,108 +799,61 @@ export function ScholarshipView({
               </div>
             </div>
 
-            {/* Quick KPI stats & Quick demo fill */}
+            {/* Compact KPI & Add Subject */}
             <div className="flex items-center gap-2 flex-wrap text-[11px]">
-              <span className="px-2 py-0.5 rounded bg-muted/60 border text-foreground font-mono">
-                Ср. балл группы: <strong>{summaryKPI.groupAverageGrade > 0 ? summaryKPI.groupAverageGrade.toFixed(2) : "—"}</strong>
+              <span className="px-2.5 py-0.5 rounded-md bg-muted/50 border text-foreground font-mono">
+                Ср. балл: <strong>{summaryKPI.groupAverageGrade > 0 ? summaryKPI.groupAverageGrade.toFixed(2) : "—"}</strong>
               </span>
-
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={handleQuickFillDemo}
-                className="h-6 px-2 text-[11px] font-medium text-primary border-primary/30 hover:bg-primary/10 gap-1"
-                title="Заполнить типовыми реалистичными оценками"
-              >
-                <Sparkles className="h-3 w-3 text-primary" />
-                <span>Заполнить журнал</span>
-              </Button>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={handleClearAllGrades}
-                className="h-6 px-2 text-[10px] text-muted-foreground hover:text-destructive"
-                title="Очистить все оценки"
-              >
-                <RotateCcw className="h-3 w-3 mr-1" />
-                Очистить
-              </Button>
-            </div>
-          </div>
-
-          {/* Row 3: Disciplines pill list (Clean Horizontal Scroll) */}
-          <div className="flex items-center justify-between gap-3 pt-1 border-t text-[11px]">
-            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar min-w-0 flex-1">
-              <span className="font-semibold text-muted-foreground shrink-0 flex items-center gap-1">
-                <BookMarked className="h-3 w-3 text-primary" />
-                Предметы ({subjects.length}):
-              </span>
-              {subjects.map((subj, sIdx) => {
-                const isColActive = activeCell?.subjectIdx === sIdx;
-                return (
-                  <div
-                    key={subj}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] shrink-0 transition-colors border ${
-                      isColActive
-                        ? "bg-primary/10 border-primary text-primary font-medium"
-                        : "bg-background border-border text-foreground"
-                    }`}
-                  >
-                    <span className="truncate max-w-[140px]">{subj}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveSubject(subj)}
-                      className="text-muted-foreground hover:text-destructive"
-                      title={`Убрать ${subj}`}
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {currentGroup?.defaultSubjects && currentGroup.defaultSubjects.length > 0 && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  onClick={handleResetToGroupSubjects}
-                  className="h-6 px-2 text-[10px] text-muted-foreground hover:text-foreground border border-dashed"
-                  title="Восстановить список дисциплин из учебного плана группы"
-                >
-                  <RotateCcw className="h-2.5 w-2.5 mr-1" />
-                  План группы ({currentGroup.defaultSubjects.length})
-                </Button>
-              )}
 
               <Button
                 size="xs"
                 variant="outline"
                 onClick={() => setIsAddSubjectOpen(true)}
-                className="h-6 px-2 text-[10px] gap-1 border-primary/30 text-primary hover:bg-primary/5"
+                className="h-7 px-2.5 text-xs gap-1 border-primary/30 text-primary hover:bg-primary/10 font-medium"
               >
-                <Plus className="h-3 w-3" />
-                <span>Добавить предмет</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Предмет</span>
               </Button>
             </div>
           </div>
         </div>
 
-        {/* Local draft restored notice (compact) */}
-        {restoredFromDraft && (
-          <div className="px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-between gap-2 text-[11px] text-foreground">
-            <span className="flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
-              <span>Черновик восстановлен из локальной памяти браузера.</span>
+        {/* Conflict warning banner if another user saved newer changes */}
+        {conflictError && (
+          <div className="px-3 py-2 rounded-lg bg-destructive/10 border border-destructive/30 flex items-center justify-between gap-2 text-xs text-destructive">
+            <span className="flex items-center gap-1.5 font-medium">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{conflictError}</span>
             </span>
-            <button
-              type="button"
-              onClick={handleDiscardDraft}
-              className="text-muted-foreground hover:text-destructive underline text-[10px]"
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={handleRefreshFromDb}
+              className="h-6 px-2.5 text-[11px] border-destructive/40 text-destructive hover:bg-destructive/10 shrink-0"
             >
-              Сбросить
-            </button>
+              Загрузить актуальные данные
+            </Button>
+          </div>
+        )}
+
+        {/* Last saved audit indicator */}
+        {lastLoadedUpdatedAt && !conflictError && (
+          <div className="px-3 py-1 rounded-lg bg-muted/40 border border-border/60 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span>
+              Последнее сохранение:{" "}
+              <strong className="text-foreground font-medium">
+                {new Date(lastLoadedUpdatedAt).toLocaleString("ru-RU", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </strong>
+              {lastEditedByName ? ` — ${lastEditedByName}` : ""}
+            </span>
+            {hasUnsavedChanges && (
+              <span className="text-primary font-medium">Есть несохранённые изменения</span>
+            )}
           </div>
         )}
 
@@ -977,10 +903,18 @@ export function ScholarshipView({
                   {subjects.map((subj) => (
                     <th
                       key={subj}
-                      className="p-1 text-center border-b border-r border-border font-semibold truncate bg-muted"
+                      className="group relative p-1 pr-4 text-center border-b border-r border-border font-semibold bg-muted"
                       title={subj}
                     >
-                      {subj}
+                      <span className="block truncate">{subj}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSubjectToRemove(subj)}
+                        className="opacity-50 group-hover:opacity-100 absolute right-1 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-destructive transition-opacity"
+                        title={`Удалить предмет «${subj}»`}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
                     </th>
                   ))}
                   <th className="p-1 text-center border-b border-r border-border font-semibold bg-muted">
@@ -1185,6 +1119,46 @@ export function ScholarshipView({
           currentSubjects={subjects}
           onAddSubject={handleAddSubject}
         />
+
+        {/* Confirm Remove Subject AlertDialog */}
+        <AlertDialog
+          open={subjectToRemove !== null}
+          onOpenChange={(open) => !open && setSubjectToRemove(null)}
+        >
+          {subjectToRemove && (
+            <AlertDialogContent className="p-4 gap-3 text-xs sm:max-w-[400px]">
+              <AlertDialogHeader className="place-items-start text-left gap-1">
+                <AlertDialogTitle className="text-sm font-bold">
+                  Убрать предмет «{subjectToRemove}»?
+                </AlertDialogTitle>
+                <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+                  Столбец и оценки по этому предмету будут удалены из текущей ведомости (в базе изменения применятся после нажатия «Сохранить»).
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter className="flex flex-row justify-end gap-2 pt-2 border-t mt-2">
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="h-6 px-2.5 text-xs"
+                  onClick={() => setSubjectToRemove(null)}
+                >
+                  Отмена
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="xs"
+                  className="h-6 px-2.5 text-xs"
+                  onClick={() => {
+                    handleRemoveSubject(subjectToRemove);
+                    setSubjectToRemove(null);
+                  }}
+                >
+                  Удалить
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          )}
+        </AlertDialog>
       </div>
 
       {/* DEDICATED OFFICIAL PRINTABLE DOCUMENT (Visible ONLY during window.print()) */}

@@ -47,6 +47,7 @@ export interface SavedScholarshipRecord {
     }
   >;
   updatedAt: string;
+  lastEditedByName?: string | null;
 }
 
 export interface ScholarshipSummaryKPI {

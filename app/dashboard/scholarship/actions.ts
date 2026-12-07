@@ -6,6 +6,44 @@ import { revalidatePath } from "next/cache";
 import { ScholarshipGroupInfo, SavedScholarshipRecord } from "./_components/types";
 import { formatMonthKeyToLabel, getCurrentMonthKey } from "./_lib/scholarship-calculator";
 
+const SCHOLARSHIP_AUDIT_KEY = "scholarship_last_editor_v1";
+
+type ScholarshipAuditEntry = {
+  name: string;
+  updatedAt: string;
+};
+
+async function readScholarshipAuditMap(): Promise<Record<string, ScholarshipAuditEntry>> {
+  try {
+    const setting = await prisma.systemSetting.findUnique({
+      where: { key: SCHOLARSHIP_AUDIT_KEY },
+    });
+    if (!setting?.value) return {};
+    const parsed = JSON.parse(setting.value);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function setScholarshipAuditEntry(
+  groupId: string,
+  month: string,
+  entry: ScholarshipAuditEntry
+) {
+  try {
+    const map = await readScholarshipAuditMap();
+    map[`${groupId}_${month}`] = entry;
+    await prisma.systemSetting.upsert({
+      where: { key: SCHOLARSHIP_AUDIT_KEY },
+      update: { value: JSON.stringify(map) },
+      create: { key: SCHOLARSHIP_AUDIT_KEY, value: JSON.stringify(map) },
+    });
+  } catch (err) {
+    console.error("Failed to save scholarship audit entry:", err);
+  }
+}
+
 export async function getScholarshipDataAction(groupIdParam?: string, monthParam?: string) {
   const session = await auth();
   if (!session?.user) {
@@ -104,6 +142,8 @@ export async function getScholarshipDataAction(groupIdParam?: string, monthParam
     });
 
     if (found) {
+      const auditMap = await readScholarshipAuditMap();
+      const audit = auditMap[`${activeGroupId}_${activeMonth}`];
       savedRecord = {
         id: found.id,
         groupId: found.groupId,
@@ -112,6 +152,7 @@ export async function getScholarshipDataAction(groupIdParam?: string, monthParam
         subjects: Array.isArray(found.subjects) ? (found.subjects as string[]) : [],
         gradesData: (found.gradesData as any) || {},
         updatedAt: found.updatedAt.toISOString(),
+        lastEditedByName: audit?.name || null,
       };
     }
   }
@@ -131,6 +172,7 @@ export async function saveScholarshipRecordAction(data: {
   subjects: string[];
   gradesData: Record<string, any>;
   rollNumbers?: Record<string, string>;
+  expectedUpdatedAt?: string | null;
 }) {
   const session = await auth();
   if (!session?.user || session.user.role === "STUDENT") {
@@ -153,6 +195,35 @@ export async function saveScholarshipRecordAction(data: {
     });
     if (!isTeacherGroup) {
       throw new Error("Вы можете редактировать ведомость только для своей группы");
+    }
+  }
+
+  // Optimistic concurrency check: prevent overwriting newer changes from another user
+  const existingRecord = await prisma.scholarshipRecord.findUnique({
+    where: {
+      groupId_month: {
+        groupId: data.groupId,
+        month: data.month,
+      },
+    },
+    select: { updatedAt: true },
+  });
+
+  if (existingRecord) {
+    const serverTs = existingRecord.updatedAt.getTime();
+    const expectedTs = data.expectedUpdatedAt
+      ? new Date(data.expectedUpdatedAt).getTime()
+      : 0;
+    if (!data.expectedUpdatedAt || serverTs > expectedTs + 500) {
+      const auditMap = await readScholarshipAuditMap();
+      const lastEditor = auditMap[`${data.groupId}_${data.month}`]?.name;
+      return {
+        success: false,
+        conflict: true,
+        error: lastEditor
+          ? `Ведомость уже обновил(а) ${lastEditor}. Нажмите «Обновить», чтобы загрузить актуальные оценки.`
+          : "Ведомость была изменена другим пользователем. Нажмите «Обновить», чтобы загрузить актуальные оценки.",
+      };
     }
   }
 
@@ -198,10 +269,17 @@ export async function saveScholarshipRecordAction(data: {
     },
   });
 
+  const editorName = session.user.name || "Преподаватель";
+  await setScholarshipAuditEntry(data.groupId, data.month, {
+    name: editorName,
+    updatedAt: upserted.updatedAt.toISOString(),
+  });
+
   revalidatePath("/dashboard/scholarship");
 
   return {
     success: true,
+    conflict: false,
     record: {
       id: upserted.id,
       groupId: upserted.groupId,
@@ -210,6 +288,7 @@ export async function saveScholarshipRecordAction(data: {
       subjects: Array.isArray(upserted.subjects) ? (upserted.subjects as string[]) : [],
       gradesData: upserted.gradesData,
       updatedAt: upserted.updatedAt.toISOString(),
+      lastEditedByName: editorName,
     },
   };
 }
