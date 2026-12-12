@@ -35,26 +35,110 @@ function isImageUrl(url?: string): boolean {
  * Convert standalone ChatGPT-style image links `[alt](https://images.openai.com/...)`
  * into Markdown image syntax `![alt](...)`, skipping fenced code blocks.
  */
+function wrapPlainHexColors(line: string): string {
+  // Preserve inline code spans and URLs so we only wrap standalone HEX codes in plain text
+  const parts = line.split(/(`[^`]*`|https?:\/\/[^\s)]+)/g);
+  return parts
+    .map((part) => {
+      if (part.startsWith("`") || part.startsWith("http://") || part.startsWith("https://")) {
+        return part;
+      }
+      return part.replace(
+        /(^|[\s(>|:;,])(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))(?=$|[\s)<.,;:!?|])/g,
+        "$1`$2`"
+      );
+    })
+    .join("");
+}
+
+const PALETTE_LINE_RE =
+  /^\s*(?:[-*]\s+)?([^#\n`]+?)\s*(?:[:—–-]\s*)?`?(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})`?\s*$/;
+
+function parsePaletteLine(line: string): { label: string; hex: string } | null {
+  if (!line || line.includes("http://") || line.includes("https://")) return null;
+  const trimmed = line.trim();
+  if (trimmed.startsWith("#") || trimmed.startsWith(">")) return null;
+  const match = line.match(PALETTE_LINE_RE);
+  if (!match) return null;
+  const label = match[1].replace(/\s*[:—–-]\s*$/, "").trim();
+  if (!label || label.length > 60) return null;
+  return { label, hex: match[2].toUpperCase() };
+}
+
 function normalizeChatGptImages(content: string): string {
   const lines = content.split("\n");
+  const result: string[] = [];
   let inFence = false;
   const standaloneLinkRe = /^\s*\[((?:\\.|[^\]])*)\]\((https?:\/\/[^\s)]+)\)\s*$/;
 
-  return lines
-    .map((line) => {
-      const trimmed = line.trim();
-      if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-        inFence = !inFence;
-        return line;
+  let i = 0;
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
+    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+      inFence = !inFence;
+      result.push(rawLine);
+      i++;
+      continue;
+    }
+
+    if (inFence) {
+      result.push(rawLine);
+      i++;
+      continue;
+    }
+
+    // Group 2+ consecutive (or single-blank-line-separated) "Label #HEX" lines into a palette block
+    const firstItem = parsePaletteLine(rawLine);
+    if (firstItem) {
+      const paletteItems: { label: string; hex: string }[] = [firstItem];
+      let j = i + 1;
+      while (j < lines.length) {
+        const nextLine = lines[j];
+        if (nextLine.trim() === "" && j + 1 < lines.length) {
+          const afterBlank = parsePaletteLine(lines[j + 1]);
+          if (afterBlank) {
+            paletteItems.push(afterBlank);
+            j += 2;
+            continue;
+          }
+          break;
+        }
+        const nextItem = parsePaletteLine(nextLine);
+        if (nextItem) {
+          paletteItems.push(nextItem);
+          j++;
+          continue;
+        }
+        break;
       }
-      if (inFence) return line;
-      const match = line.match(standaloneLinkRe);
-      if (match && isImageUrl(match[2])) {
-        return `![${match[1]}](${match[2]})`;
+
+      if (paletteItems.length >= 2) {
+        result.push("```palette");
+        paletteItems.forEach((item) => {
+          result.push(`${item.label}|${item.hex}`);
+        });
+        result.push("```");
+        i = j;
+        continue;
       }
-      return line;
-    })
-    .join("\n");
+    }
+
+    const processed = rawLine.replace(
+      /\\<(\/?)(details|summary|strong|em|b|i|code|kbd|mark|br)(\b[^>]*)>/gi,
+      "<$1$2$3>"
+    );
+    const match = processed.match(standaloneLinkRe);
+    if (match && isImageUrl(match[2])) {
+      result.push(`![${match[1]}](${match[2]})`);
+    } else {
+      result.push(wrapPlainHexColors(processed));
+    }
+    i++;
+  }
+
+  return result.join("\n");
 }
 
 /** Safe sanitize schema allowing details/summary and standard formatting while preventing arbitrary unsafe HTML (scripts, iframes, on* handlers) */
@@ -210,6 +294,100 @@ function CodeBlock({
   );
 }
 
+const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+/** Clickable inline color swatch pill with one-click HEX copy */
+function ColorSwatchBadge({ hex }: { hex: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    navigator.clipboard.writeText(hex);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      title={`Скопировать цвет ${hex}`}
+      className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-md border border-border bg-card hover:bg-muted/60 font-mono text-[11px] font-medium text-foreground align-middle transition-colors cursor-pointer"
+    >
+      <span
+        className="inline-block h-3.5 w-3.5 rounded-[3px] border border-border shrink-0"
+        style={{ backgroundColor: hex }}
+      />
+      <span>{hex}</span>
+      {copied ? (
+        <Check className="h-3 w-3 text-primary shrink-0" />
+      ) : (
+        <Copy className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
+      )}
+    </button>
+  );
+}
+
+/** Clean aligned palette list block for grouped "Label #HEX" lines */
+function ColorPaletteBlock({ raw }: { raw: string }) {
+  const [copiedHex, setCopiedHex] = useState<string | null>(null);
+  const items = raw
+    .split("\n")
+    .map((line) => {
+      const sepIdx = line.lastIndexOf("|");
+      if (sepIdx === -1) return null;
+      return {
+        label: line.slice(0, sepIdx).trim(),
+        hex: line.slice(sepIdx + 1).trim(),
+      };
+    })
+    .filter((item): item is { label: string; hex: string } => Boolean(item && item.hex));
+
+  if (items.length === 0) return null;
+
+  const handleCopy = (hex: string) => {
+    navigator.clipboard.writeText(hex);
+    setCopiedHex(hex);
+    setTimeout(() => setCopiedHex((prev) => (prev === hex ? null : prev)), 1500);
+  };
+
+  return (
+    <div className="my-2.5 rounded-lg border border-border bg-card overflow-hidden divide-y divide-border/60">
+      {items.map((item, idx) => {
+        const isCopied = copiedHex === item.hex;
+        return (
+          <button
+            key={`${item.hex}-${idx}`}
+            type="button"
+            onClick={() => handleCopy(item.hex)}
+            title={`Нажмите, чтобы скопировать ${item.hex}`}
+            className="w-full flex items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted/40 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className="h-5 w-5 rounded-md border border-border shrink-0"
+                style={{ backgroundColor: item.hex }}
+              />
+              <span className="text-xs font-medium text-foreground truncate">
+                {item.label}
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground shrink-0">
+              <span>{item.hex}</span>
+              {isCopied ? (
+                <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+              ) : (
+                <Copy className="h-3 w-3 shrink-0" />
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 interface ElementWithNodeProps {
   children?: React.ReactNode;
   node?: {
@@ -217,11 +395,15 @@ interface ElementWithNodeProps {
   };
 }
 
+function MarkdownSummary({ children }: { children?: React.ReactNode }) {
+  return <>{children}</>;
+}
+
 function isSummaryElement(
   child: React.ReactNode
 ): child is React.ReactElement<ElementWithNodeProps> {
   if (!React.isValidElement<ElementWithNodeProps>(child)) return false;
-  if (child.type === "summary") return true;
+  if (child.type === "summary" || child.type === MarkdownSummary) return true;
   if (typeof child.type === "function" && child.type.name === "summary") return true;
   if (child.props?.node?.tagName === "summary") return true;
   return false;
@@ -481,7 +663,7 @@ export function MarkdownViewer({
               {children}
             </MarkdownAccordion>
           ),
-          summary: ({ children }) => <>{children}</>,
+          summary: MarkdownSummary,
           table: ({ children }) => (
             <div className="my-2.5 overflow-x-auto rounded-lg border border-border/80 bg-card">
               <table className="w-full text-xs text-left border-collapse min-w-full">
@@ -531,12 +713,20 @@ export function MarkdownViewer({
             const isCodeBlock = match || String(children).includes("\n");
 
             if (isCodeBlock) {
+              if (match?.[1] === "palette") {
+                return <ColorPaletteBlock raw={String(children).replace(/\n$/, "")} />;
+              }
               return (
                 <CodeBlock
                   code={String(children).replace(/\n$/, "")}
                   language={match ? match[1] : ""}
                 />
               );
+            }
+
+            const textContent = String(children).trim();
+            if (HEX_COLOR_RE.test(textContent)) {
+              return <ColorSwatchBadge hex={textContent} />;
             }
 
             return (
