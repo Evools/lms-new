@@ -46,6 +46,8 @@ interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
     avatar?: string | null;
   };
   featureModules?: FeatureModulesDTO;
+  brandName?: string;
+  academicYearLabel?: string;
 }
 
 function isUrlAllowed(url: string, mods: FeatureModulesDTO): boolean {
@@ -92,7 +94,13 @@ function applyModuleFilters(section: NavMainSection, mods: FeatureModulesDTO): N
   return { ...section, items };
 }
 
-export function AppSidebar({ user, featureModules = DEFAULT_FEATURE_MODULES, ...props }: AppSidebarProps) {
+export function AppSidebar({
+  user,
+  featureModules = DEFAULT_FEATURE_MODULES,
+  brandName = "edu-lms.org",
+  academicYearLabel = "Образовательная платформа",
+  ...props
+}: AppSidebarProps) {
   const role = user.role || "STUDENT";
   const pathname = usePathname();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -105,9 +113,9 @@ export function AppSidebar({ user, featureModules = DEFAULT_FEATURE_MODULES, ...
 
   const teams = [
     {
-      name: "IT Лицей №98",
+      name: brandName,
       logo: <GraduationCap className="h-4 w-4" />,
-      plan: "Учебный год 2026-2027",
+      plan: academicYearLabel,
     },
   ];
 

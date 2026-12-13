@@ -29,7 +29,7 @@ export default async function DashboardLayout({
 
   const { id: userId, name, email, role, avatar } = session.user;
 
-  const [enrollment, unreadNotificationsCount, rawNotifications, featureModules] = await Promise.all([
+  const [enrollment, unreadNotificationsCount, rawNotifications, featureModules, schoolNameSetting] = await Promise.all([
     role === "STUDENT" && userId
       ? prisma.groupStudent.findFirst({
           where: { studentId: userId },
@@ -58,7 +58,14 @@ export default async function DashboardLayout({
         })
       : Promise.resolve([]),
     getFeatureModulesAction(),
+    prisma.systemSetting.findUnique({
+      where: { key: "school_name" },
+      select: { value: true },
+    }),
   ]);
+
+  const brandName = schoolNameSetting?.value?.trim() || "edu-lms.org";
+  const academicYearLabel = "Образовательная платформа";
 
   const studentGroupName = enrollment?.group?.name ?? null;
   const initialNotifications = rawNotifications.map((n) => ({
@@ -87,6 +94,8 @@ export default async function DashboardLayout({
               avatar: avatar ?? null,
             }}
             featureModules={featureModules}
+            brandName={brandName}
+            academicYearLabel={academicYearLabel}
             className="print:hidden"
           />
           <SidebarInset className="flex min-h-screen flex-col bg-background min-w-0 max-w-full overflow-x-clip print:min-h-0 print:overflow-visible print:p-0 print:m-0 print:border-none print:shadow-none">

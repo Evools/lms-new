@@ -28,7 +28,8 @@ export function TeamSwitcher({
   }[];
 }) {
   const { isMobile } = useSidebar();
-  const [activeTeam, setActiveTeam] = React.useState(teams[0]);
+  const [selectedIndex, setSelectedIndex] = React.useState(0);
+  const activeTeam = teams[selectedIndex] || teams[0];
 
   if (!activeTeam) {
     return null;
@@ -65,12 +66,12 @@ export function TeamSwitcher({
           >
             <DropdownMenuGroup>
               <DropdownMenuLabel className="text-xs text-muted-foreground">
-                Учебные периоды
+                Платформа
               </DropdownMenuLabel>
-              {teams.map((team) => (
+              {teams.map((team, idx) => (
                 <DropdownMenuItem
                   key={team.name}
-                  onClick={() => setActiveTeam(team)}
+                  onClick={() => setSelectedIndex(idx)}
                   className="gap-2.5 p-2 rounded-sm cursor-pointer"
                 >
                   <div className="flex size-6 items-center justify-center rounded-md border bg-background">

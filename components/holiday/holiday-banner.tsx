@@ -182,7 +182,7 @@ export function HolidayBanner() {
             </span>
             <span className="hidden md:inline-flex items-center gap-1 rounded-full border border-border bg-background/80 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
               <Trophy className="size-3 text-primary" />
-              IT Лицей №98
+              edu-lms.org
             </span>
           </div>
 
