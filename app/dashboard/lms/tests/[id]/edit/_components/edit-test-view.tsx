@@ -60,7 +60,15 @@ import {
   Plus,
 } from "lucide-react";
 import { GroupItemDTO, GroupSubjectDTO, updateTestAction } from "@/app/dashboard/lms/actions";
-import { parseBulkQuestions } from "../../../new/_components/create-test-view";
+import {
+  type QuestionType,
+  type QuestionOption,
+  type QuestionDraft,
+  parseBulkQuestions,
+  parseQuestionCode,
+  extractBlanksFromText,
+} from "../../../_lib/question-parser";
+export type { QuestionType, QuestionOption, QuestionDraft };
 import { toast } from "@/components/ui/toast";
 import { CodeBlock } from "@/lib/markdown";
 import {
@@ -68,29 +76,6 @@ import {
   type BulkImportMode,
 } from "../../../_components/bulk-import-questions-dialog";
 import { QuestionsMiniMap } from "../../../_components/questions-mini-map";
-
-export type QuestionType =
-  | "SINGLE"
-  | "MULTIPLE"
-  | "TEXT"
-  | "TRUE_FALSE"
-  | "ORDERING"
-  | "BLANKS"
-  | "CODE"
-  | "MATCHING"
-  | "NUMERICAL";
-
-export type QuestionOption = string | { left: string; right: string };
-
-export interface QuestionDraft {
-  id?: string;
-  type: QuestionType;
-  questionText: string;
-  codeSnippet?: string;
-  options: QuestionOption[];
-  correctAnswer: string;
-  points: number;
-}
 
 export interface TestEditData {
   id: string;
@@ -112,33 +97,6 @@ interface EditTestViewProps {
   groups: GroupItemDTO[];
   subjects: GroupSubjectDTO[];
   topics: Array<{ id: string; title: string }>;
-}
-
-function parseQuestionCode(fullText: string): { title: string; code?: string } {
-  if (!fullText) return { title: "" };
-  const match = fullText.match(/^([\s\S]*?)\n```(?:[a-z]*)\n([\s\S]*?)\n```$/);
-  if (match) {
-    return { title: match[1].trim(), code: match[2].trim() };
-  }
-  return { title: fullText };
-}
-
-export function extractBlanksFromText(text: string): { templateParts: string[]; blanks: string[] } {
-  if (!text) return { templateParts: [""], blanks: [] };
-  const regex = /\[(.*?)\]/g;
-  const templateParts: string[] = [];
-  const blanks: string[] = [];
-  let lastIndex = 0;
-  let match;
-
-  while ((match = regex.exec(text)) !== null) {
-    templateParts.push(text.substring(lastIndex, match.index));
-    blanks.push(match[1]);
-    lastIndex = regex.lastIndex;
-  }
-  templateParts.push(text.substring(lastIndex));
-
-  return { templateParts, blanks };
 }
 
 export function EditTestView({

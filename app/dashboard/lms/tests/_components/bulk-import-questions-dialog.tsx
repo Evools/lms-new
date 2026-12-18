@@ -21,7 +21,7 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
-import type { QuestionDraft } from "@/app/dashboard/lms/tests/new/_components/create-test-view";
+import type { QuestionDraft } from "@/app/dashboard/lms/tests/_lib/question-parser";
 
 export type BulkImportMode = "append" | "replace";
 
