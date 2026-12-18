@@ -1294,32 +1294,43 @@ export async function internalGenerateWeeklyDuty(
           const timeA = lastDutyTime[a] || 0;
           const timeB = lastDutyTime[b] || 0;
 
-          // 2. Cooldown guard: prevent back-to-back or every-other-day assignments even if catching up on past duties
+          // 2. Cooldown guard: prevent back-to-back or every-other-day assignments
           const coolA = timeA > 0 && targetTime - timeA <= COOLDOWN_MS ? 1 : 0;
           const coolB = timeB > 0 && targetTime - timeB <= COOLDOWN_MS ? 1 : 0;
           if (coolA !== coolB) return coolA - coolB;
 
-          const totalA = (pastDutyCount[a] || 0) + weekA;
-          const totalB = (pastDutyCount[b] || 0) + weekB;
-
-          // 3. Priority for students who have NEVER served duty (0 duties)
-          const neverA = totalA === 0 ? 0 : 1;
-          const neverB = totalB === 0 ? 0 : 1;
+          // 3. Priority for students who have NEVER served duty (time === 0)
+          const neverA = timeA === 0 ? 0 : 1;
+          const neverB = timeB === 0 ? 0 : 1;
           if (neverA !== neverB) return neverA - neverB;
 
-          // 4. Fairness: students with fewer total duties all-time come first
-          if (totalA !== totalB) return totalA - totalB;
-
-          // 5. Longest rest first among equal total duties
+          // 4. Longest rest first: whoever served longest ago goes next
           if (timeA !== timeB) return timeA - timeB;
 
-          // 6. Stable tie-breaker by original candidate index
+          // 5. Tie-breaker: fewer total duties all-time
+          const totalA = (pastDutyCount[a] || 0) + weekA;
+          const totalB = (pastDutyCount[b] || 0) + weekB;
+          if (totalA !== totalB) return totalA - totalB;
+
+          // 6. Stable tie-breaker by original alphabetical candidate index
           return candidateIds.indexOf(a) - candidateIds.indexOf(b);
         });
       } else if (algorithm === "RANDOM") {
-        dayCandidates.sort(() => Math.random() - 0.5);
+        dayCandidates.sort((a, b) => {
+          const weekDiff = (currentWeekDutyCount[a] || 0) - (currentWeekDutyCount[b] || 0);
+          if (weekDiff !== 0) return weekDiff;
+          return Math.random() - 0.5;
+        });
       } else if (algorithm === "ALPHABETICAL") {
-        // Keep alphabetical order
+        // Walk through the alphabetical list without repeating the same students every day
+        dayCandidates.sort((a, b) => {
+          const weekDiff = (currentWeekDutyCount[a] || 0) - (currentWeekDutyCount[b] || 0);
+          if (weekDiff !== 0) return weekDiff;
+          const timeA = lastDutyTime[a] || 0;
+          const timeB = lastDutyTime[b] || 0;
+          if (timeA !== timeB) return timeA - timeB;
+          return candidateIds.indexOf(a) - candidateIds.indexOf(b);
+        });
       }
 
       const dayStudentIds: string[] = [];
