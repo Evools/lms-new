@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -261,220 +261,212 @@ export function GroupEditForm({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start">
         {/* Main Edit Form */}
         <div className="lg:col-span-2 space-y-3">
-          <form onSubmit={handleSubmit} className="space-y-3">
-            {/* Section 1: Basic Group Details */}
-            <Card className="border shadow-none rounded-xl">
-              <CardHeader className="p-3 border-b bg-muted/20">
-                <CardTitle className="text-xs font-semibold flex items-center gap-2">
-                  <Building2 className="h-4 w-4 text-primary" /> Параметры и квалификация группы
-                </CardTitle>
-                <CardDescription className="text-[11px]">
-                  Шифр академической группы, курс и привязка специальности
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-3 grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-1 md:col-span-2">
-                  <Label className="text-xs font-semibold text-foreground">
-                    Шифр / Название группы <span className="text-primary">*</span>
-                  </Label>
-                  <Input
-                    required
-                    value={groupName}
-                    onChange={(e) => setGroupName(e.target.value)}
-                    className="h-8 text-xs bg-background font-medium"
-                  />
-                  <p className="text-[10px] text-muted-foreground">
-                    Формат: [Код специальности]-[Курс]-[Год] (например: {group.name})
-                  </p>
-                </div>
+          {/* Section 1: Basic Group Details */}
+          <Card className="border shadow-none rounded-xl">
+            <CardHeader className="p-3 border-b bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 space-y-0">
+              <CardTitle className="text-xs font-semibold flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-primary" /> Параметры группы
+              </CardTitle>
 
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-foreground">Курс обучения</Label>
-                  <Select value={course} onValueChange={setCourse}>
-                    <SelectTrigger className="h-8 text-xs bg-background font-medium">
-                      <SelectValue>{course ? `${course} курс` : "Выберите курс"}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="1" className="text-xs">1 курс</SelectItem>
-                      <SelectItem value="2" className="text-xs">2 курс</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+              {/* Format Mode Toggle right in header */}
+              <div className="grid grid-cols-2 gap-1 p-0.5 bg-muted/60 rounded-lg border text-xs w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => setFormatMode("LYCEUM")}
+                  className={`h-6 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                    formatMode === "LYCEUM"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Лицей
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormatMode("COURSE")}
+                  className={`h-6 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                    formatMode === "COURSE"
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Онлайн-курс
+                </button>
+              </div>
+            </CardHeader>
 
-                <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-foreground">Учебный год</Label>
-                  <Select value={academicYear} onValueChange={setAcademicYear}>
-                    <SelectTrigger className="h-8 text-xs bg-background font-medium">
-                      <SelectValue>{academicYear ? `${academicYear} учебный год` : "Выберите учебный год"}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {academicYearsList && academicYearsList.length > 0 ? (
-                        academicYearsList.map((y) => (
-                          <SelectItem key={y.id} value={y.name} className="text-xs">
-                            {y.name} учебный год {y.isCurrent ? "(Текущий)" : ""}
-                          </SelectItem>
-                        ))
-                      ) : (
-                        <>
-                          <SelectItem value="2025-2026" className="text-xs">2025-2026 учебный год</SelectItem>
-                          <SelectItem value="2026-2027" className="text-xs">2026-2027 учебный год</SelectItem>
-                        </>
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
+            <CardContent className="p-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="space-y-1 md:col-span-2">
+                <Label className="text-xs font-semibold text-foreground">
+                  {formatMode === "COURSE" ? "Название потока / курса" : "Шифр / Название группы"}{" "}
+                  <span className="text-primary">*</span>
+                </Label>
+                <Input
+                  required
+                  value={groupName}
+                  onChange={(e) => setGroupName(e.target.value)}
+                  className="h-8 text-xs bg-background font-medium"
+                />
+              </div>
 
-                {/* Study Days: 5-day or 6-day week */}
-                <div className="space-y-1 md:col-span-2">
-                  <Label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                    <span>Учебная неделя (график посещаемости)</span>
-                    <span className="text-[10px] text-muted-foreground font-normal">
-                      {studyDays === 5 ? "5-дневка (Пн–Пт, субботы выходные)" : "6-дневка (Пн–Сб, 6 рабочих дней по СКУД)"}
-                    </span>
-                  </Label>
-                  <div className="grid grid-cols-2 gap-1 p-1 bg-muted/60 rounded-lg border text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setStudyDays(6)}
-                      className={`h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
-                        studyDays === 6
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      6-дневка (Пн–Сб / Бюджет)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStudyDays(5)}
-                      className={`h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
-                        studyDays === 5
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      5-дневка (Пн–Пт / Контракт)
-                    </button>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    Определяет расчет пропусков в сводке посещаемости: для 5-дневки субботы исключаются из обязательных рабочих дней.
-                  </p>
-                </div>
-
-                {/* Group Format Mode: Lyceum vs Online Course */}
-                <div className="space-y-1 md:col-span-2">
-                  <Label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                    <span>Формат обучения (видимые разделы для студентов)</span>
-                    <span className="text-[10px] text-muted-foreground font-normal">
-                      {formatMode === "COURSE"
-                        ? "Скрыты Дежурство, Стипендия, Посещаемость, Расписание"
-                        : "Полный доступ ко всем модулям лицея"}
-                    </span>
-                  </Label>
-                  <div className="grid grid-cols-2 gap-1 p-1 bg-muted/60 rounded-lg border text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setFormatMode("LYCEUM")}
-                      className={`h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
-                        formatMode === "LYCEUM"
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      Лицей (полный доступ)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFormatMode("COURSE")}
-                      className={`h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
-                        formatMode === "COURSE"
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      Онлайн-курс (только обучение)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1 md:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-foreground">
-                      Специальность / Направление подготовки
-                    </Label>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => setIsQuickAddOpen(true)}
-                      className="h-6 px-2 text-[11px] text-primary hover:text-primary hover:bg-primary/10 font-medium gap-1"
-                    >
-                      <Plus className="h-3 w-3" /> Добавить в справочник
-                    </Button>
-                  </div>
-                  <Select value={specialtyId} onValueChange={setSpecialtyId}>
-                    <SelectTrigger className="h-8 text-xs bg-background font-medium">
-                      <SelectValue>
-                        {selectedSpecialty
-                          ? `${selectedSpecialty.code ? `${selectedSpecialty.code} — ` : ""}${selectedSpecialty.name}`
-                          : "Не выбрана"}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="unassigned" className="text-xs">
-                        Не выбрана
-                      </SelectItem>
-                      {specialties.map((s) => (
-                        <SelectItem key={s.id} value={s.id} className="text-xs">
-                          {s.code ? `${s.code} — ` : ""}
-                          {s.name}
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-foreground">Учебный год</Label>
+                <Select value={academicYear} onValueChange={setAcademicYear}>
+                  <SelectTrigger className="h-8 text-xs bg-background font-medium">
+                    <SelectValue>{academicYear ? `${academicYear}` : "Выберите год"}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {academicYearsList && academicYearsList.length > 0 ? (
+                      academicYearsList.map((y) => (
+                        <SelectItem key={y.id} value={y.name} className="text-xs">
+                          {y.name} {y.isCurrent ? "(Текущий)" : ""}
                         </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-[10px] text-muted-foreground">
-                    Данные берутся из справочника специальностей лицея
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
+                      ))
+                    ) : (
+                      <>
+                        <SelectItem value="2025-2026" className="text-xs">2025-2026</SelectItem>
+                        <SelectItem value="2026-2027" className="text-xs">2026-2027</SelectItem>
+                      </>
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
 
-            {/* Section 2: Pedagogical Team */}
-            <Card className="border shadow-none rounded-xl">
-              <CardHeader className="p-3 border-b bg-muted/20">
-                <CardTitle className="text-xs font-semibold flex items-center gap-2">
-                  <UserCheck className="h-4 w-4 text-primary" /> Педагогическое руководство
-                </CardTitle>
-                <CardDescription className="text-[11px]">
-                  Назначение куратора, классного руководителя и дополнительных преподавателей группы
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-3 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Curator */}
+              {formatMode === "LYCEUM" && (
+                <>
                   <div className="space-y-1">
-                    <Label className="text-xs font-semibold text-foreground">Куратор группы</Label>
-                    <Select value={curatorId} onValueChange={setCuratorId}>
+                    <Label className="text-xs font-semibold text-foreground">Курс обучения</Label>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 bg-muted/60 rounded-lg border text-xs h-8 items-center">
+                      <button
+                        type="button"
+                        onClick={() => setCourse("1")}
+                        className={`h-6.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                          course === "1"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "border-transparent text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        1 курс
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCourse("2")}
+                        className={`h-6.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                          course === "2"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "border-transparent text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        2 курс
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 md:col-span-2">
+                    <Label className="text-xs font-semibold text-foreground">Учебная неделя</Label>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 bg-muted/60 rounded-lg border text-xs h-8 items-center">
+                      <button
+                        type="button"
+                        onClick={() => setStudyDays(6)}
+                        className={`h-6.5 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                          studyDays === 6
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "border-transparent text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        6-дневка (Пн–Сб)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStudyDays(5)}
+                        className={`h-6.5 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                          studyDays === 5
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "border-transparent text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        5-дневка (Пн–Пт)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 md:col-span-3">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs font-semibold text-foreground">
+                        Специальность / Направление подготовки
+                      </Label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => setIsQuickAddOpen(true)}
+                        className="h-6 px-2 text-[11px] text-primary hover:text-primary hover:bg-primary/10 font-medium gap-1"
+                      >
+                        <Plus className="h-3 w-3" /> Добавить в справочник
+                      </Button>
+                    </div>
+                    <Select value={specialtyId} onValueChange={setSpecialtyId}>
                       <SelectTrigger className="h-8 text-xs bg-background font-medium">
                         <SelectValue>
-                          {selectedCurator ? `${selectedCurator.name}` : "Не назначен"}
+                          {selectedSpecialty
+                            ? `${selectedSpecialty.code ? `${selectedSpecialty.code} — ` : ""}${selectedSpecialty.name}`
+                            : "Не выбрана"}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="unassigned" className="text-xs">Не назначен</SelectItem>
-                        {teachersList.map((teacher) => (
-                          <SelectItem key={teacher.id} value={teacher.id} className="text-xs">
-                            {teacher.name} ({teacher.email})
+                        <SelectItem value="unassigned" className="text-xs">
+                          Не выбрана
+                        </SelectItem>
+                        {specialties.map((s) => (
+                          <SelectItem key={s.id} value={s.id} className="text-xs">
+                            {s.code ? `${s.code} — ` : ""}
+                            {s.name}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
 
-                  {/* Class Teacher */}
+          {/* Section 2: Pedagogical Team */}
+          <Card className="border shadow-none rounded-xl">
+            <CardHeader className="p-3 border-b bg-muted/20">
+              <CardTitle className="text-xs font-semibold flex items-center gap-2">
+                <UserCheck className="h-4 w-4 text-primary" /> Педагогическое руководство
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-3 space-y-3">
+              <div className={`grid grid-cols-1 ${formatMode === "LYCEUM" ? "sm:grid-cols-2" : ""} gap-3`}>
+                {/* Curator */}
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-foreground">
+                    {formatMode === "COURSE" ? "Куратор / Преподаватель" : "Куратор группы"}
+                  </Label>
+                  <Select value={curatorId} onValueChange={setCuratorId}>
+                    <SelectTrigger className="h-8 text-xs bg-background font-medium">
+                      <SelectValue>
+                        {selectedCurator ? `${selectedCurator.name}` : "Не назначен"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unassigned" className="text-xs">Не назначен</SelectItem>
+                      {teachersList.map((teacher) => (
+                        <SelectItem key={teacher.id} value={teacher.id} className="text-xs">
+                          {teacher.name} ({teacher.email})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {/* Class Teacher (Lyceum only) */}
+                {formatMode === "LYCEUM" && (
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold text-foreground">Классный руководитель</Label>
                     <Select value={classTeacherId} onValueChange={setClassTeacherId}>
@@ -493,132 +485,134 @@ export function GroupEditForm({
                       </SelectContent>
                     </Select>
                   </div>
-                </div>
+                )}
+              </div>
 
-                {/* Additional Teachers */}
-                <div className="space-y-2 pt-2 border-t">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <Label className="text-xs font-semibold text-foreground">
-                        Дополнительные преподаватели группы
-                      </Label>
-                      <p className="text-[10px] text-muted-foreground">
-                        Ассистенты, сокураторы или педагоги общего состава группы
-                      </p>
-                    </div>
-                    {selectedAdditionalTeachers.length > 0 && (
-                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 font-normal">
-                        {selectedAdditionalTeachers.length} выбрано
-                      </Badge>
-                    )}
-                  </div>
-
-                  <Select value="placeholder" onValueChange={handleAddAdditionalTeacher}>
-                    <SelectTrigger className="h-8 text-xs bg-background font-medium">
-                      <SelectValue>
-                        <span className="text-muted-foreground flex items-center gap-1.5">
-                          <Plus className="h-3 w-3" /> Добавить преподавателя в группу...
-                        </span>
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="placeholder" disabled className="text-xs">
-                        Выберите преподавателя для добавления
-                      </SelectItem>
-                      {teachersList
-                        .filter((t) => !additionalTeacherIds.includes(t.id))
-                        .map((teacher) => (
-                          <SelectItem key={teacher.id} value={teacher.id} className="text-xs">
-                            {teacher.name} ({teacher.email})
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
-
-                  {/* Selected Teachers Chips */}
+              {/* Additional Teachers */}
+              <div className="space-y-2 pt-2 border-t">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-foreground">
+                    Дополнительные преподаватели
+                  </Label>
                   {selectedAdditionalTeachers.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {selectedAdditionalTeachers.map((teacher) => (
-                        <div
-                          key={teacher.id}
-                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-muted/60 border text-[11px] text-foreground font-medium"
-                        >
-                          <GraduationCap className="h-3 w-3 text-primary shrink-0" />
-                          <span>{teacher.name}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveAdditionalTeacher(teacher.id)}
-                            className="text-muted-foreground hover:text-destructive transition-colors ml-0.5"
-                            title="Удалить из группы"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
+                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 font-normal">
+                      {selectedAdditionalTeachers.length} выбрано
+                    </Badge>
                   )}
                 </div>
-              </CardContent>
-            </Card>
 
-            {/* Action Buttons */}
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <Link href={`/dashboard/groups/${group.id}`}>
-                <Button variant="outline" type="button" size="xs" className="h-8 text-xs px-3 font-medium">
-                  Отмена
-                </Button>
-              </Link>
-              <Button
-                type="submit"
-                size="xs"
-                disabled={isSubmitting || !groupName.trim()}
-                className="h-8 text-xs gap-1.5 font-medium px-4"
-              >
-                {isSubmitting ? (
-                  <>Сохранение...</>
-                ) : (
-                  <>
-                    <Save className="h-3.5 w-3.5" /> Сохранить изменения
-                  </>
+                <Select value="placeholder" onValueChange={handleAddAdditionalTeacher}>
+                  <SelectTrigger className="h-8 text-xs bg-background font-medium">
+                    <SelectValue>
+                      <span className="text-muted-foreground flex items-center gap-1.5">
+                        <Plus className="h-3 w-3" /> Добавить преподавателя...
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="placeholder" disabled className="text-xs">
+                      Выберите преподавателя для добавления
+                    </SelectItem>
+                    {teachersList
+                      .filter((t) => !additionalTeacherIds.includes(t.id))
+                      .map((teacher) => (
+                        <SelectItem key={teacher.id} value={teacher.id} className="text-xs">
+                          {teacher.name} ({teacher.email})
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+
+                {/* Selected Teachers Chips */}
+                {selectedAdditionalTeachers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {selectedAdditionalTeachers.map((teacher) => (
+                      <div
+                        key={teacher.id}
+                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-muted/60 border text-[11px] text-foreground font-medium"
+                      >
+                        <GraduationCap className="h-3 w-3 text-primary shrink-0" />
+                        <span>{teacher.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAdditionalTeacher(teacher.id)}
+                          className="text-muted-foreground hover:text-destructive transition-colors ml-0.5"
+                          title="Удалить из группы"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Mobile / Bottom Action Buttons */}
+          <div className="flex lg:hidden items-center justify-end gap-2 pt-1">
+            <Link href={`/dashboard/groups/${group.id}`}>
+              <Button variant="outline" type="button" size="xs" className="h-8 text-xs px-3 font-medium">
+                Отмена
               </Button>
-            </div>
-          </form>
+            </Link>
+            <Button
+              type="submit"
+              size="xs"
+              disabled={isSubmitting || !groupName.trim()}
+              className="h-8 text-xs gap-1.5 font-medium px-4"
+            >
+              {isSubmitting ? (
+                <>Сохранение...</>
+              ) : (
+                <>
+                  <Save className="h-3.5 w-3.5" /> Сохранить изменения
+                </>
+              )}
+            </Button>
+          </div>
         </div>
 
-        {/* Right Sidebar: Live Preview */}
-        <div className="space-y-3">
+        {/* Right Sidebar: Sticky Live Preview + Primary Action */}
+        <div className="lg:sticky lg:top-4 space-y-3">
           <Card className="border shadow-none rounded-xl">
-            <CardHeader className="p-3 border-b">
+            <CardHeader className="p-3 border-b bg-muted/20 flex flex-row items-center justify-between space-y-0">
               <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-primary" /> Предпросмотр карточки
+                <Sparkles className="h-3.5 w-3.5 text-primary" /> Предпросмотр
               </CardTitle>
+              <Badge variant="outline" className="text-[10px] border-primary/30 text-primary bg-primary/5 font-medium px-1.5 py-0">
+                {formatMode === "COURSE" ? "Онлайн-курс" : `Лицей · ${studyDays}-дн.`}
+              </Badge>
             </CardHeader>
 
             <CardContent className="p-3 space-y-3">
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-foreground truncate">
-                    {groupName.trim() || "Название группы"}
+                    {groupName.trim() || (formatMode === "COURSE" ? "Название курса" : "Название группы")}
                   </h3>
-                  <Badge variant="outline" className="text-[10px] font-mono border-primary/30 text-primary bg-primary/5">
-                    {course} курс
-                  </Badge>
-                </div>
-                <div className="text-[11px] text-muted-foreground line-clamp-2">
-                  {selectedSpecialty ? (
-                    <span>
-                      {selectedSpecialty.code && (
-                        <span className="font-mono text-primary font-medium mr-1">
-                          [{selectedSpecialty.code}]
-                        </span>
-                      )}
-                      {selectedSpecialty.name}
-                    </span>
-                  ) : (
-                    <span className="italic">Специальность не выбрана</span>
+                  {formatMode === "LYCEUM" && (
+                    <Badge variant="outline" className="text-[10px] font-mono border-primary/30 text-primary bg-primary/5 shrink-0">
+                      {course} курс
+                    </Badge>
                   )}
                 </div>
+                {formatMode === "LYCEUM" && (
+                  <div className="text-[11px] text-muted-foreground line-clamp-2">
+                    {selectedSpecialty ? (
+                      <span>
+                        {selectedSpecialty.code && (
+                          <span className="font-mono text-primary font-medium mr-1">
+                            [{selectedSpecialty.code}]
+                          </span>
+                        )}
+                        {selectedSpecialty.name}
+                      </span>
+                    ) : (
+                      <span className="italic">Специальность не выбрана</span>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 border-t space-y-1.5 text-xs">
@@ -626,17 +620,17 @@ export function GroupEditForm({
                   <span className="flex items-center gap-1.5">
                     <UserCheck className="h-3.5 w-3.5 text-primary" /> Куратор:
                   </span>
-                  <span className="font-semibold text-foreground truncate max-w-[120px]">
+                  <span className="font-semibold text-foreground truncate max-w-[140px]">
                     {selectedCurator ? selectedCurator.name : "Не назначен"}
                   </span>
                 </div>
 
-                {selectedClassTeacher && (
+                {formatMode === "LYCEUM" && selectedClassTeacher && (
                   <div className="flex items-center justify-between text-muted-foreground text-[11px]">
                     <span className="flex items-center gap-1.5">
                       <UserCheck className="h-3.5 w-3.5 text-primary" /> Классный рук.:
                     </span>
-                    <span className="font-semibold text-foreground truncate max-w-[120px]">
+                    <span className="font-semibold text-foreground truncate max-w-[140px]">
                       {selectedClassTeacher.name}
                     </span>
                   </div>
@@ -669,10 +663,32 @@ export function GroupEditForm({
                   </Badge>
                 </div>
               </div>
+
+              <div className="pt-2 border-t flex items-center gap-2">
+                <Link href={`/dashboard/groups/${group.id}`} className="flex-1">
+                  <Button variant="outline" type="button" size="xs" className="w-full h-8 text-xs font-medium">
+                    Отмена
+                  </Button>
+                </Link>
+                <Button
+                  type="submit"
+                  size="xs"
+                  disabled={isSubmitting || !groupName.trim()}
+                  className="flex-[2] h-8 text-xs gap-1.5 font-medium"
+                >
+                  {isSubmitting ? (
+                    <>Сохранение...</>
+                  ) : (
+                    <>
+                      <Save className="h-3.5 w-3.5" /> Сохранить
+                    </>
+                  )}
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </div>
-      </div>
+      </form>
 
       {/* Quick Add Specialty Dialog */}
       <Dialog open={isQuickAddOpen} onOpenChange={setIsQuickAddOpen}>
