@@ -1,4 +1,4 @@
-import * as XLSX from "xlsx";
+import readXlsxFile from "read-excel-file/browser";
 
 export interface ParsedStudentRow {
   id: string;
@@ -422,6 +422,31 @@ export function parseStudentRowsFrom2DArray(
 /**
  * Main parser function to handle uploaded File (.xlsx, .xls, .csv, .tsv, .txt)
  */
+function normalizeExcelRows(rows: unknown[][]): unknown[][] {
+  return rows
+    .filter((row) => Array.isArray(row) && row.some((c) => c !== null && c !== undefined && String(c).trim() !== ""))
+    .map((row) =>
+      row.map((cell) => {
+        if (cell instanceof Date) {
+          const dd = String(cell.getDate()).padStart(2, "0");
+          const mm = String(cell.getMonth() + 1).padStart(2, "0");
+          const yyyy = cell.getFullYear();
+          return `${dd}.${mm}.${yyyy}`;
+        }
+        return cell ?? "";
+      })
+    );
+}
+
+function parseCsvTo2DArray(text: string): string[][] {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.map((line) => {
+    if (line.includes("\t")) return line.split("\t").map((c) => c.trim());
+    if (line.includes(";")) return line.split(";").map((c) => c.trim().replace(/^["']|["']$/g, ""));
+    return line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map((c) => c.trim().replace(/^["']|["']$/g, ""));
+  });
+}
+
 export async function parseExcelOrTableFile(
   file: File,
   availableGroups: string[] = [],
@@ -431,27 +456,21 @@ export async function parseExcelOrTableFile(
   const fileName = file.name || "";
   const detectedGroup = extractGroupFromFilename(fileName, availableGroups) || undefined;
 
-  const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, {
-    type: "array",
-    cellDates: true,
-    raw: false,
-    dateNF: "dd.mm.yyyy",
-  });
+  let sheetNames: string[] = [];
+  let rawRows: unknown[][] = [];
 
-  const sheetNames = workbook.SheetNames || [];
-  if (sheetNames.length === 0) {
-    return { students: [], detectedGroup, sheetNames: [] };
+  if (fileName.toLowerCase().endsWith(".csv") || file.type === "text/csv") {
+    const text = await file.text();
+    rawRows = parseCsvTo2DArray(text);
+    sheetNames = ["CSV"];
+  } else {
+    const sheets = await readXlsxFile(file);
+    sheetNames = sheets.map((s) => s.sheet);
+    if (sheets.length === 0) {
+      return { students: [], detectedGroup, sheetNames: [] };
+    }
+    rawRows = normalizeExcelRows(sheets[0].data);
   }
-
-  // Use first sheet
-  const firstSheetName = sheetNames[0];
-  const worksheet = workbook.Sheets[firstSheetName];
-  const rawRows: unknown[][] = XLSX.utils.sheet_to_json(worksheet, {
-    header: 1,
-    defval: "",
-    blankrows: false,
-  });
 
   const students = parseStudentRowsFrom2DArray(
     rawRows,
@@ -496,22 +515,17 @@ export function parseRawStudentText(
  * Parses staff / teacher Excel or CSV file
  */
 export async function parseStaffFile(file: File): Promise<ParsedStaffRow[]> {
-  const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, {
-    type: "array",
-    cellDates: true,
-    raw: false,
-  });
+  const fileName = file.name || "";
+  let rawRows: unknown[][] = [];
 
-  const firstSheetName = workbook.SheetNames[0];
-  if (!firstSheetName) return [];
-
-  const worksheet = workbook.Sheets[firstSheetName];
-  const rawRows: unknown[][] = XLSX.utils.sheet_to_json(worksheet, {
-    header: 1,
-    defval: "",
-    blankrows: false,
-  });
+  if (fileName.toLowerCase().endsWith(".csv") || file.type === "text/csv") {
+    const text = await file.text();
+    rawRows = parseCsvTo2DArray(text);
+  } else {
+    const sheets = await readXlsxFile(file);
+    if (sheets.length === 0) return [];
+    rawRows = normalizeExcelRows(sheets[0].data);
+  }
 
   const parsedStaff: ParsedStaffRow[] = [];
 
