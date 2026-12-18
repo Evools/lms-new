@@ -3,6 +3,8 @@
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import type { GroupFormatMode } from "@/lib/group-modes";
+import { getCourseGroupIds, setGroupFormatMode } from "@/lib/group-modes-server";
 
 export interface AdditionalTeacherDTO {
   id: string;
@@ -30,6 +32,7 @@ export interface GroupDTO {
   deputyMonitorName?: string;
   academicYear: string;
   isDutyEnabled?: boolean;
+  formatMode?: GroupFormatMode;
   createdAt: string;
 }
 
@@ -114,6 +117,7 @@ export async function getGroupsAction(): Promise<GroupDTO[]> {
       };
     }
 
+    const courseGroupIds = await getCourseGroupIds();
     const list = await prisma.group.findMany({
       where: whereClause,
       orderBy: { name: "asc" },
@@ -162,6 +166,7 @@ export async function getGroupsAction(): Promise<GroupDTO[]> {
         academicYear: item.academicYear.name,
         studyDays: item.studyDays ?? 6,
         isDutyEnabled: item.isDutyEnabled ?? true,
+        formatMode: courseGroupIds.has(item.id) ? "COURSE" : "LYCEUM",
         createdAt: new Date(item.createdAt).toLocaleDateString("ru-RU"),
       };
     });
@@ -221,6 +226,7 @@ export async function createGroupAction(data: {
   additionalTeacherIds?: string[];
   specialtyId?: string;
   academicYearName?: string;
+  formatMode?: GroupFormatMode;
 }) {
   const session = await auth();
   if (!session?.user || session.user.role !== "ADMIN") {
@@ -286,6 +292,10 @@ export async function createGroupAction(data: {
       },
     });
 
+    if (data.formatMode === "COURSE") {
+      await setGroupFormatMode(created.id, "COURSE");
+    }
+
     revalidatePath("/dashboard/groups");
     return { success: true, id: created.id };
   } catch (error) {
@@ -305,6 +315,7 @@ export async function updateGroupAction(
     additionalTeacherIds?: string[];
     specialtyId?: string;
     academicYearName?: string;
+    formatMode?: GroupFormatMode;
   }
 ) {
   const session = await auth();
@@ -385,8 +396,13 @@ export async function updateGroupAction(
       }
     });
 
+    if (data.formatMode) {
+      await setGroupFormatMode(groupId, data.formatMode);
+    }
+
     revalidatePath("/dashboard/groups");
     revalidatePath(`/dashboard/groups/${groupId}`);
+    revalidatePath("/dashboard", "layout");
     return { success: true };
   } catch (error) {
     console.error("Failed to update group:", error);
@@ -588,6 +604,7 @@ export async function getGroupByIdAction(groupId: string): Promise<GroupDetailsD
       academicYear: item.academicYear.name,
       studyDays: item.studyDays ?? 6,
       isDutyEnabled: item.isDutyEnabled ?? true,
+      formatMode: (await getCourseGroupIds()).has(item.id) ? "COURSE" : "LYCEUM",
       createdAt: new Date(item.createdAt).toLocaleDateString("ru-RU"),
       studentsList,
       subjectsList,

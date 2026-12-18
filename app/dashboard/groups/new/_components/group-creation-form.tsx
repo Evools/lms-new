@@ -88,6 +88,7 @@ export function GroupCreationForm({
   const [groupName, setGroupName] = useState("");
   const [course, setCourse] = useState("1");
   const [studyDays, setStudyDays] = useState<number>(6);
+  const [formatMode, setFormatMode] = useState<"LYCEUM" | "COURSE">("LYCEUM");
   const [specialties, setSpecialties] = useState<SpecialtyOption[]>(specialtiesList);
   const [specialtyId, setSpecialtyId] = useState<string>(
     specialtiesList[0]?.id || "unassigned"
@@ -173,6 +174,7 @@ export function GroupCreationForm({
       name: groupName.trim(),
       course: parseInt(course, 10) || 1,
       studyDays,
+      formatMode,
       curatorId: !curatorId || curatorId === "unassigned" || curatorId === "none" ? undefined : curatorId,
       classTeacherId: !classTeacherId || classTeacherId === "unassigned" || classTeacherId === "none" ? undefined : classTeacherId,
       additionalTeacherIds: additionalTeacherIds,
@@ -358,6 +360,42 @@ export function GroupCreationForm({
                   <p className="text-[10px] text-muted-foreground">
                     Определяет расчет пропусков в сводке посещаемости: для 5-дневки субботы исключаются из обязательных рабочих дней.
                   </p>
+                </div>
+
+                {/* Group Format Mode: Lyceum vs Online Course */}
+                <div className="space-y-1 md:col-span-2">
+                  <Label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                    <span>Формат обучения (видимые разделы для студентов)</span>
+                    <span className="text-[10px] text-muted-foreground font-normal">
+                      {formatMode === "COURSE"
+                        ? "Скрыты Дежурство, Стипендия, Посещаемость, Расписание"
+                        : "Полный доступ ко всем модулям лицея"}
+                    </span>
+                  </Label>
+                  <div className="grid grid-cols-2 gap-1 p-1 bg-muted/60 rounded-lg border text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setFormatMode("LYCEUM")}
+                      className={`h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                        formatMode === "LYCEUM"
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "border-transparent text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Лицей (полный доступ)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormatMode("COURSE")}
+                      className={`h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer border ${
+                        formatMode === "COURSE"
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "border-transparent text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Онлайн-курс (только обучение)
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-1 md:col-span-2">

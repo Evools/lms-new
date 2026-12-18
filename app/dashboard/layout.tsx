@@ -11,6 +11,8 @@ import { OnboardingTour } from "@/components/onboarding-tour";
 import { TourHubModal } from "@/components/tour-hub-modal";
 import { prisma } from "@/lib/prisma";
 import { getFeatureModulesAction } from "@/app/dashboard/settings/actions";
+import { applyGroupModeFeatureMask } from "@/lib/group-modes";
+import { isStudentCourseOnly } from "@/lib/group-modes-server";
 import { StudentQuickSheetProvider } from "@/components/student-quick-sheet";
 import { HolidayProvider } from "@/components/holiday/holiday-provider";
 import { HolidayGarland } from "@/components/holiday/holiday-garland";
@@ -29,7 +31,7 @@ export default async function DashboardLayout({
 
   const { id: userId, name, email, role, avatar } = session.user;
 
-  const [enrollment, unreadNotificationsCount, rawNotifications, featureModules, schoolNameSetting] = await Promise.all([
+  const [enrollment, unreadNotificationsCount, rawNotifications, featureModules, schoolNameSetting, isCourseOnly] = await Promise.all([
     role === "STUDENT" && userId
       ? prisma.groupStudent.findFirst({
           where: { studentId: userId },
@@ -62,8 +64,12 @@ export default async function DashboardLayout({
       where: { key: "school_name" },
       select: { value: true },
     }),
+    role === "STUDENT" && userId
+      ? isStudentCourseOnly(userId)
+      : Promise.resolve(false),
   ]);
 
+  const effectiveFeatureModules = applyGroupModeFeatureMask(featureModules, isCourseOnly);
   const brandName = schoolNameSetting?.value?.trim() || "edu-lms.org";
   const academicYearLabel = "Образовательная платформа";
 
@@ -93,7 +99,7 @@ export default async function DashboardLayout({
               role: role ?? "STUDENT",
               avatar: avatar ?? null,
             }}
-            featureModules={featureModules}
+            featureModules={effectiveFeatureModules}
             brandName={brandName}
             academicYearLabel={academicYearLabel}
             className="print:hidden"
