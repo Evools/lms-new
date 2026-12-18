@@ -43,6 +43,14 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -66,7 +74,10 @@ import {
   formatCorrectAnswerText,
   getGradeLabel,
 } from "./test-report-dialog";
-import { resetTestSubmissionAction } from "@/app/dashboard/lms/actions";
+import {
+  resetTestSubmissionAction,
+  gradeTestQuestionManuallyAction,
+} from "@/app/dashboard/lms/actions";
 
 interface QuestionDTO {
   id: string;
@@ -319,6 +330,46 @@ export function TestResultsView({
     submissionId: string;
     studentName: string;
   } | null>(null);
+
+  const [gradingCell, setGradingCell] = useState<{
+    student: StudentResultDTO;
+    question: QuestionDTO;
+    qIdx: number;
+    ansData: {
+      answer: string;
+      isCorrect: boolean;
+      isPartial?: boolean;
+      pointsAwarded: number;
+      isManuallyGraded?: boolean;
+    };
+  } | null>(null);
+  const [customPointsInput, setCustomPointsInput] = useState<string>("");
+  const [isSavingGrade, setIsSavingGrade] = useState(false);
+
+  const handleSaveManualGrade = async (points: number) => {
+    if (!gradingCell || !gradingCell.student.submissionId) return;
+    setIsSavingGrade(true);
+    try {
+      const res = await gradeTestQuestionManuallyAction({
+        testId: test.id,
+        submissionId: gradingCell.student.submissionId,
+        questionId: gradingCell.question.id,
+        pointsAwarded: points,
+      });
+      if (res.success) {
+        toast.add({
+          title: `Оценка обновлена (${res.pointsAwarded} б.), итог: ${res.newTotalScore} б.`,
+          type: "success",
+        });
+        setGradingCell(null);
+        router.refresh();
+      } else {
+        toast.add({ title: res.error || "Ошибка сохранения оценки", type: "error" });
+      }
+    } finally {
+      setIsSavingGrade(false);
+    }
+  };
 
   const handleRefresh = () => {
     startTransition(() => {
@@ -1255,22 +1306,32 @@ export function TestResultsView({
                                 }`}
                             >
                               <Tooltip>
-                                <TooltipTrigger>
-                                  <div className="w-full h-7 flex items-center justify-center cursor-help">
-                                    {isCorrect ? (
-                                      <div className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center border border-primary/30 shadow-2xs">
-                                        <Check className="h-3 w-3 stroke-[2.5]" />
-                                      </div>
-                                    ) : isPartial ? (
-                                      <div className="w-5 h-5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/30 shadow-2xs text-[10px] font-bold">
-                                        ½
-                                      </div>
-                                    ) : (
-                                      <div className="w-5 h-5 rounded-full bg-destructive/15 text-destructive flex items-center justify-center border border-destructive/30 shadow-2xs">
-                                        <X className="h-3 w-3 stroke-[2.5]" />
-                                      </div>
-                                    )}
-                                  </div>
+                                <TooltipTrigger
+                                  onClick={() => {
+                                    if (!student.submissionId) return;
+                                    setGradingCell({
+                                      student,
+                                      question: q,
+                                      qIdx,
+                                      ansData,
+                                    });
+                                    setCustomPointsInput(String(ansData.pointsAwarded));
+                                  }}
+                                  className="w-full h-7 flex items-center justify-center cursor-pointer"
+                                >
+                                  {isCorrect ? (
+                                    <div className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center border border-primary/30 shadow-2xs">
+                                      <Check className="h-3 w-3 stroke-[2.5]" />
+                                    </div>
+                                  ) : isPartial ? (
+                                    <div className="w-5 h-5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/30 shadow-2xs text-[10px] font-bold">
+                                      ½
+                                    </div>
+                                  ) : (
+                                    <div className="w-5 h-5 rounded-full bg-destructive/15 text-destructive flex items-center justify-center border border-destructive/30 shadow-2xs">
+                                      <X className="h-3 w-3 stroke-[2.5]" />
+                                    </div>
+                                  )}
                                 </TooltipTrigger>
                                 <TooltipContent
                                   side="top"
@@ -1441,6 +1502,144 @@ export function TestResultsView({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        {/* Manual Grading Dialog */}
+        <Dialog
+          open={Boolean(gradingCell)}
+          onOpenChange={(open) => !open && setGradingCell(null)}
+        >
+          {gradingCell && (() => {
+            const maxPts = gradingCell.question.points || 1;
+            const halfPts = Math.round((maxPts / 2) * 10) / 10;
+            return (
+              <DialogContent className="p-4 gap-3 text-xs sm:max-w-[520px]">
+                <DialogHeader className="pb-2 border-b gap-1 place-items-start text-left">
+                  <DialogTitle className="text-sm font-bold flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-primary" />
+                    <span>
+                      Проверка ответа — Вопрос #{gradingCell.qIdx + 1} (макс. {maxPts} б.)
+                    </span>
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-muted-foreground">
+                    Студент: <strong className="text-foreground">{gradingCell.student.studentName}</strong> · Текущий балл:{" "}
+                    <strong className="text-primary">{gradingCell.ansData.pointsAwarded} б.</strong>
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-2.5 text-xs">
+                  <div className="p-2.5 rounded-lg border bg-muted/30 text-foreground font-medium leading-relaxed max-h-32 overflow-y-auto">
+                    {gradingCell.question.questionText}
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground block">
+                      Ответ студента:
+                    </span>
+                    <div className="p-2.5 rounded-lg border bg-card">
+                      <AnswerDisplay
+                        rawAnswer={gradingCell.ansData.answer}
+                        correctAnswer={gradingCell.question.correctAnswer}
+                        type={gradingCell.question.type}
+                        isCorrect={gradingCell.ansData.isCorrect}
+                        isStudent={true}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground block">
+                      Эталонный ответ:
+                    </span>
+                    <div className="p-2.5 rounded-lg border bg-primary/5 border-primary/20">
+                      <AnswerDisplay
+                        rawAnswer={gradingCell.question.correctAnswer}
+                        correctAnswer={gradingCell.question.correctAnswer}
+                        type={gradingCell.question.type}
+                        isCorrect={true}
+                        isStudent={false}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t space-y-2">
+                    <span className="text-[11px] font-semibold text-foreground block">
+                      Выставить балл вручную:
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={isSavingGrade}
+                        onClick={() => handleSaveManualGrade(0)}
+                        className="h-7 px-2.5 text-xs text-destructive border-destructive/30 hover:bg-destructive/10"
+                      >
+                        0 б. (Не засчитано)
+                      </Button>
+                      {maxPts >= 2 && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={isSavingGrade}
+                          onClick={() => handleSaveManualGrade(halfPts)}
+                          className="h-7 px-2.5 text-xs"
+                        >
+                          {halfPts} б. (Частично)
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="xs"
+                        disabled={isSavingGrade}
+                        onClick={() => handleSaveManualGrade(maxPts)}
+                        className="h-7 px-2.5 text-xs font-medium"
+                      >
+                        Зачесть ({maxPts} б.)
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={maxPts}
+                        step={0.5}
+                        value={customPointsInput}
+                        onChange={(e) => setCustomPointsInput(e.target.value)}
+                        className="h-7 w-24 text-xs font-mono bg-background"
+                      />
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={isSavingGrade}
+                        onClick={() =>
+                          handleSaveManualGrade(Number(customPointsInput) || 0)
+                        }
+                        className="h-7 px-3 text-xs"
+                      >
+                        Сохранить балл
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                <DialogFooter className="flex flex-row justify-end pt-2 border-t">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => setGradingCell(null)}
+                    className="h-7 px-3 text-xs"
+                  >
+                    Закрыть
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            );
+          })()}
+        </Dialog>
 
         {/* Academic Protocol & Print Dialog */}
         <TestReportDialog

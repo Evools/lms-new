@@ -2013,6 +2013,116 @@ export async function deleteTestAction(testId: string) {
   }
 }
 
+function evaluateQuestionAutoPoints(
+  q: { id: string; type: string; correctAnswer: string; points: number },
+  userAns: unknown
+): { isCorrect: boolean; isPartial: boolean; pointsAwarded: number } {
+  const qPoints = q.points || 1;
+  const qType = (q.type || "SINGLE").toUpperCase();
+  let isCorrect = false;
+  let isPartial = false;
+  let pointsAwarded = 0;
+
+  if (userAns === undefined || userAns === null || !String(userAns).trim()) {
+    return { isCorrect: false, isPartial: false, pointsAwarded: 0 };
+  }
+
+  if (qType === "MULTIPLE") {
+    try {
+      const correctArr: string[] = JSON.parse(q.correctAnswer).map((s: string) => s.trim().toLowerCase());
+      const userArr: string[] = typeof userAns === "string" && userAns ? JSON.parse(userAns).map((s: string) => s.trim().toLowerCase()) : [];
+      if (correctArr.length > 0 && Array.isArray(userArr)) {
+        let correctMatches = 0;
+        let wrongSelections = 0;
+        userArr.forEach((opt) => {
+          if (correctArr.includes(opt)) correctMatches++;
+          else wrongSelections++;
+        });
+        const ratio = Math.max(0, (correctMatches - wrongSelections) / correctArr.length);
+        pointsAwarded = Math.round(ratio * qPoints * 100) / 100;
+        if (ratio === 1) isCorrect = true;
+        else if (ratio > 0) isPartial = true;
+      }
+    } catch {
+      isCorrect = String(userAns).trim().toLowerCase() === q.correctAnswer.trim().toLowerCase();
+      pointsAwarded = isCorrect ? qPoints : 0;
+    }
+  } else if (qType === "MATCHING") {
+    try {
+      const correctPairs: Record<string, string> = JSON.parse(q.correctAnswer);
+      const studentPairs: Record<string, string> = typeof userAns === "string" && userAns ? JSON.parse(userAns) : {};
+      const keys = Object.keys(correctPairs);
+      if (keys.length > 0) {
+        let matched = 0;
+        keys.forEach((k) => {
+          if (studentPairs[k] && studentPairs[k].trim().toLowerCase() === correctPairs[k].trim().toLowerCase()) {
+            matched++;
+          }
+        });
+        const ratio = matched / keys.length;
+        pointsAwarded = Math.round(ratio * qPoints * 100) / 100;
+        if (ratio === 1) isCorrect = true;
+        else if (ratio > 0) isPartial = true;
+      }
+    } catch {}
+  } else if (qType === "NUMERICAL") {
+    try {
+      let targetVal = 0;
+      let tolerance = 0;
+      try {
+        const parsed = JSON.parse(q.correctAnswer);
+        targetVal = Number(parsed.value ?? parsed.val ?? parsed);
+        tolerance = Number(parsed.tolerance ?? 0);
+      } catch {
+        targetVal = Number(q.correctAnswer.replace(",", "."));
+      }
+      const studentVal = Number(String(userAns).replace(",", "."));
+      if (!isNaN(studentVal) && !isNaN(targetVal)) {
+        if (Math.abs(studentVal - targetVal) <= (tolerance || 0.0001)) {
+          isCorrect = true;
+          pointsAwarded = qPoints;
+        }
+      }
+    } catch {}
+  } else if (qType === "ORDERING" || qType === "BLANKS") {
+    try {
+      const correctArr: string[] = JSON.parse(q.correctAnswer);
+      const userArr: string[] = typeof userAns === "string" && userAns ? JSON.parse(userAns) : [];
+      isCorrect =
+        Array.isArray(correctArr) &&
+        Array.isArray(userArr) &&
+        JSON.stringify(correctArr) === JSON.stringify(userArr);
+      pointsAwarded = isCorrect ? qPoints : 0;
+    } catch {
+      isCorrect = false;
+    }
+  } else {
+    isCorrect = String(userAns).trim().toLowerCase() === q.correctAnswer.trim().toLowerCase();
+    pointsAwarded = isCorrect ? qPoints : 0;
+  }
+
+  return { isCorrect, isPartial, pointsAwarded };
+}
+
+function evaluateQuestionWithManual(
+  q: { id: string; type: string; correctAnswer: string; points: number },
+  userAns: unknown,
+  manualGrades?: Record<string, number>
+): { isCorrect: boolean; isPartial: boolean; pointsAwarded: number; isManuallyGraded?: boolean } {
+  const qPoints = q.points || 1;
+  const manualVal = manualGrades?.[q.id];
+  if (typeof manualVal === "number" && Number.isFinite(manualVal)) {
+    const clamped = Math.round(Math.max(0, Math.min(qPoints, manualVal)) * 100) / 100;
+    return {
+      pointsAwarded: clamped,
+      isCorrect: clamped >= qPoints,
+      isPartial: clamped > 0 && clamped < qPoints,
+      isManuallyGraded: true,
+    };
+  }
+  return evaluateQuestionAutoPoints(q, userAns);
+}
+
 export async function getTestResultsAction(testId: string) {
   try {
     const session = await auth();
@@ -2105,8 +2215,16 @@ export async function getTestResultsAction(testId: string) {
       }
 
       const tabSwitches = Number(parsedUserAnswers._tabSwitches || 0);
+      const manualGrades = (
+        parsedUserAnswers._manualGrades && typeof parsedUserAnswers._manualGrades === "object"
+          ? parsedUserAnswers._manualGrades
+          : {}
+      ) as Record<string, number>;
 
-      const answersMap: Record<string, { answer: string; isCorrect: boolean; isPartial?: boolean; pointsAwarded: number }> = {};
+      const answersMap: Record<
+        string,
+        { answer: string; isCorrect: boolean; isPartial?: boolean; pointsAwarded: number; isManuallyGraded?: boolean }
+      > = {};
       const nonMetaKeys = Object.keys(parsedUserAnswers).filter((k) => !k.startsWith('_')).sort();
 
       test.questions.forEach((q: { id: string; type: string; correctAnswer: string; points: number }, qIdx: number) => {
@@ -2118,91 +2236,14 @@ export async function getTestResultsAction(testId: string) {
             userAns = "";
           }
         }
-        const qPoints = q.points || 1;
-        const qType = (q.type || "SINGLE").toUpperCase();
-        let isCorrect = false;
-        let isPartial = false;
-        let pointsAwarded = 0;
-
-        if (qType === "MULTIPLE") {
-          try {
-            const correctArr: string[] = JSON.parse(q.correctAnswer).map((s: string) => s.trim().toLowerCase());
-            const userArr: string[] = typeof userAns === "string" && userAns ? JSON.parse(userAns).map((s: string) => s.trim().toLowerCase()) : [];
-            if (correctArr.length > 0 && Array.isArray(userArr)) {
-              let correctMatches = 0;
-              let wrongSelections = 0;
-              userArr.forEach((opt) => {
-                if (correctArr.includes(opt)) correctMatches++;
-                else wrongSelections++;
-              });
-              const ratio = Math.max(0, (correctMatches - wrongSelections) / correctArr.length);
-              pointsAwarded = Math.round(ratio * qPoints * 100) / 100;
-              if (ratio === 1) isCorrect = true;
-              else if (ratio > 0) isPartial = true;
-            }
-          } catch {
-            isCorrect = String(userAns).trim().toLowerCase() === q.correctAnswer.trim().toLowerCase();
-            pointsAwarded = isCorrect ? qPoints : 0;
-          }
-        } else if (qType === "MATCHING") {
-          try {
-            const correctPairs: Record<string, string> = JSON.parse(q.correctAnswer);
-            const studentPairs: Record<string, string> = typeof userAns === "string" && userAns ? JSON.parse(userAns) : {};
-            const keys = Object.keys(correctPairs);
-            if (keys.length > 0) {
-              let matched = 0;
-              keys.forEach((k) => {
-                if (studentPairs[k] && studentPairs[k].trim().toLowerCase() === correctPairs[k].trim().toLowerCase()) {
-                  matched++;
-                }
-              });
-              const ratio = matched / keys.length;
-              pointsAwarded = Math.round(ratio * qPoints * 100) / 100;
-              if (ratio === 1) isCorrect = true;
-              else if (ratio > 0) isPartial = true;
-            }
-          } catch {}
-        } else if (qType === "NUMERICAL") {
-          try {
-            let targetVal = 0;
-            let tolerance = 0;
-            try {
-              const parsed = JSON.parse(q.correctAnswer);
-              targetVal = Number(parsed.value ?? parsed.val ?? parsed);
-              tolerance = Number(parsed.tolerance ?? 0);
-            } catch {
-              targetVal = Number(q.correctAnswer.replace(",", "."));
-            }
-            const studentVal = Number(String(userAns).replace(",", "."));
-            if (!isNaN(studentVal) && !isNaN(targetVal)) {
-              if (Math.abs(studentVal - targetVal) <= (tolerance || 0.0001)) {
-                isCorrect = true;
-                pointsAwarded = qPoints;
-              }
-            }
-          } catch {}
-        } else if (qType === "ORDERING" || qType === "BLANKS") {
-          try {
-            const correctArr: string[] = JSON.parse(q.correctAnswer);
-            const userArr: string[] = typeof userAns === "string" && userAns ? JSON.parse(userAns) : [];
-            isCorrect =
-              Array.isArray(correctArr) &&
-              Array.isArray(userArr) &&
-              JSON.stringify(correctArr) === JSON.stringify(userArr);
-            pointsAwarded = isCorrect ? qPoints : 0;
-          } catch {
-            isCorrect = false;
-          }
-        } else {
-          isCorrect = String(userAns).trim().toLowerCase() === q.correctAnswer.trim().toLowerCase();
-          pointsAwarded = isCorrect ? qPoints : 0;
-        }
+        const evaluated = evaluateQuestionWithManual(q, userAns, manualGrades);
 
         answersMap[q.id] = {
           answer: typeof userAns === "object" ? JSON.stringify(userAns) : String(userAns),
-          isCorrect,
-          isPartial,
-          pointsAwarded,
+          isCorrect: evaluated.isCorrect,
+          isPartial: evaluated.isPartial,
+          pointsAwarded: evaluated.pointsAwarded,
+          isManuallyGraded: evaluated.isManuallyGraded,
         };
       });
 
@@ -2336,6 +2377,109 @@ export async function getTestResultsAction(testId: string) {
   } catch (err) {
     console.error("getTestResultsAction error:", err);
     return { success: false, error: "Ошибка при получении результатов теста" };
+  }
+}
+
+/**
+ * Manually adjust points for a specific question in a student's test submission
+ * and recalculate the total submission score.
+ */
+export async function gradeTestQuestionManuallyAction(data: {
+  testId: string;
+  submissionId: string;
+  questionId: string;
+  pointsAwarded: number;
+}) {
+  try {
+    const session = await auth();
+    const role = session?.user?.role;
+    if (
+      !session?.user?.id ||
+      (role !== "ADMIN" && role !== "ADMINISTRATION" && role !== "TEACHER")
+    ) {
+      return { success: false, error: "Недостаточно прав для проверки теста" };
+    }
+
+    const submission = await prisma.testSubmission.findUnique({
+      where: { id: data.submissionId },
+      include: {
+        test: {
+          include: {
+            questions: { orderBy: { order: "asc" } },
+          },
+        },
+      },
+    });
+
+    if (!submission || submission.testId !== data.testId) {
+      return { success: false, error: "Попытка прохождения теста не найдена" };
+    }
+
+    const targetQuestion = submission.test.questions.find(
+      (q) => q.id === data.questionId
+    );
+    if (!targetQuestion) {
+      return { success: false, error: "Вопрос не найден" };
+    }
+
+    const maxQuestionPoints = targetQuestion.points || 1;
+    const clampedPoints =
+      Math.round(
+        Math.max(0, Math.min(maxQuestionPoints, Number(data.pointsAwarded) || 0)) * 100
+      ) / 100;
+
+    let parsedUserAnswers: Record<string, unknown> = {};
+    try {
+      parsedUserAnswers = JSON.parse(submission.answers || "{}");
+    } catch {
+      parsedUserAnswers = {};
+    }
+
+    const existingManual = (
+      parsedUserAnswers._manualGrades && typeof parsedUserAnswers._manualGrades === "object"
+        ? parsedUserAnswers._manualGrades
+        : {}
+    ) as Record<string, number>;
+
+    const updatedManual: Record<string, number> = {
+      ...existingManual,
+      [data.questionId]: clampedPoints,
+    };
+
+    const nextAnswersPayload = {
+      ...parsedUserAnswers,
+      _manualGrades: updatedManual,
+    };
+
+    const nonMetaKeys = Object.keys(parsedUserAnswers)
+      .filter((k) => !k.startsWith("_"))
+      .sort();
+
+    let newTotalScore = 0;
+    submission.test.questions.forEach((q, qIdx) => {
+      let userAns = parsedUserAnswers[q.id];
+      if (userAns === undefined && nonMetaKeys[qIdx]) {
+        userAns = parsedUserAnswers[nonMetaKeys[qIdx]];
+      }
+      const evaluated = evaluateQuestionWithManual(q, userAns, updatedManual);
+      newTotalScore += evaluated.pointsAwarded;
+    });
+    newTotalScore = Math.round(newTotalScore * 100) / 100;
+
+    await prisma.testSubmission.update({
+      where: { id: submission.id },
+      data: {
+        answers: JSON.stringify(nextAnswersPayload),
+        score: newTotalScore,
+      },
+    });
+
+    revalidatePath("/dashboard/lms/tests");
+    revalidatePath(`/dashboard/lms/tests/${data.testId}/results`);
+    return { success: true, newTotalScore, pointsAwarded: clampedPoints };
+  } catch (err) {
+    console.error("gradeTestQuestionManuallyAction error:", err);
+    return { success: false, error: "Не удалось сохранить оценку" };
   }
 }
 
