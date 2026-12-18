@@ -76,7 +76,7 @@ export async function readImageFromStorage(
 
   try {
     const localPath = resolveSafeLocalPath(storageKey);
-    return await fs.readFile(localPath);
+    return await fs.readFile(/*turbopackIgnore: true*/ localPath);
   } catch {
     return null;
   }
