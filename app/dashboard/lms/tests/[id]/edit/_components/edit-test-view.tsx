@@ -63,6 +63,10 @@ import { GroupItemDTO, GroupSubjectDTO, updateTestAction } from "@/app/dashboard
 import { parseBulkQuestions } from "../../../new/_components/create-test-view";
 import { toast } from "@/components/ui/toast";
 import { CodeBlock } from "@/lib/markdown";
+import {
+  BulkImportQuestionsDialog,
+  type BulkImportMode,
+} from "../../../_components/bulk-import-questions-dialog";
 import { QuestionsMiniMap } from "../../../_components/questions-mini-map";
 
 export type QuestionType =
@@ -373,17 +377,15 @@ export function EditTestView({
     );
   };
 
-  const handleApplyBulkImport = () => {
-    if (!bulkImportText.trim()) return;
-    const parsed = parseBulkQuestions(bulkImportText);
-    if (parsed.length === 0) {
-      toast.add({ title: "Не удалось распознать вопросы. Проверьте формат текста.", type: "error" });
-      return;
-    }
-    setQuestionDrafts((prev) => [...prev, ...parsed]);
-    setBulkImportText("");
-    setIsBulkImportOpen(false);
-    toast.add({ title: `Успешно импортировано вопросов: ${parsed.length}`, type: "success" });
+  const handleBulkImport = (parsed: QuestionDraft[], mode: BulkImportMode) => {
+    setQuestionDrafts((prev) => (mode === "replace" ? parsed : [...prev, ...parsed]));
+    toast.add({
+      title:
+        mode === "replace"
+          ? `Вопросы заменены (${parsed.length})`
+          : `Добавлено вопросов: ${parsed.length}`,
+      type: "success",
+    });
   };
 
   const handleAddMatchingPair = (qIdx: number) => {
@@ -740,56 +742,13 @@ export function EditTestView({
       </div>
 
       {/* Bulk Import Dialog Modal */}
-      <Dialog open={isBulkImportOpen} onOpenChange={setIsBulkImportOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader>
-            <DialogTitle className="text-sm font-bold flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" /> Быстрый импорт вопросов
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Вставьте текст с вопросами. Система автоматически определит формулировки и правильные ответы.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 py-2">
-            <div className="p-2.5 rounded-lg border bg-muted/40 text-[11px] text-muted-foreground space-y-1 font-mono">
-              <p className="font-sans font-semibold text-foreground">Пример поддерживаемого формата:</p>
-              <p>1. Какой метод HTTP используется для создания ресурса?</p>
-              <p>a) GET</p>
-              <p>*b) POST</p>
-              <p>c) PUT</p>
-              <p className="pt-1">2. Столица Франции?</p>
-              <p>*Париж</p>
-            </div>
-
-            <Textarea
-              placeholder="Вставьте вопросы сюда..."
-              value={bulkImportText}
-              onChange={(e) => setBulkImportText(e.target.value)}
-              className="min-h-[160px] text-xs font-mono bg-background"
-            />
-          </div>
-
-          <DialogFooter className="flex items-center justify-between sm:justify-between">
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => setIsBulkImportOpen(false)}
-              className="h-8 text-xs"
-            >
-              Отмена
-            </Button>
-            <Button
-              size="xs"
-              onClick={handleApplyBulkImport}
-              disabled={!bulkImportText.trim()}
-              className="h-8 px-4 text-xs font-bold gap-1.5"
-            >
-              <FileUp className="h-3.5 w-3.5" /> Импортировать вопросы
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <BulkImportQuestionsDialog
+        open={isBulkImportOpen}
+        onOpenChange={setIsBulkImportOpen}
+        existingCount={questionDrafts.length}
+        parseQuestions={parseBulkQuestions}
+        onImport={handleBulkImport}
+      />
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">

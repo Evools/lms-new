@@ -67,6 +67,10 @@ import {
 import { GroupItemDTO, GroupSubjectDTO, createTestAction } from "../../../actions";
 import { toast } from "@/components/ui/toast";
 import { CodeBlock } from "@/lib/markdown";
+import {
+  BulkImportQuestionsDialog,
+  type BulkImportMode,
+} from "../../_components/bulk-import-questions-dialog";
 import { QuestionsMiniMap } from "../../_components/questions-mini-map";
 
 interface CreateTestViewProps {
@@ -889,14 +893,9 @@ export function CreateTestView({
     );
   };
 
-  const handleApplyBulkImport = () => {
-    if (!bulkImportText.trim()) return;
-    const parsed = parseBulkQuestions(bulkImportText);
-    if (parsed.length === 0) {
-      toast.add({ title: "Не удалось распознать вопросы. Проверьте формат текста.", type: "error" });
-      return;
-    }
+  const handleBulkImport = (parsed: QuestionDraft[], mode: BulkImportMode) => {
     setQuestionDrafts((prev) => {
+      if (mode === "replace") return parsed;
       const isOnlyDefaultsOrEmpty =
         prev.length === 0 ||
         prev.every(
@@ -905,14 +904,15 @@ export function CreateTestView({
             q.questionText.includes("Какой метод протокола HTTP") ||
             q.questionText.includes("Выберите все валидные форматы")
         );
-      if (isOnlyDefaultsOrEmpty) {
-        return parsed;
-      }
-      return [...prev, ...parsed];
+      return isOnlyDefaultsOrEmpty ? parsed : [...prev, ...parsed];
     });
-    setBulkImportText("");
-    setIsBulkImportOpen(false);
-    toast.add({ title: `Успешно импортировано вопросов: ${parsed.length}`, type: "success" });
+    toast.add({
+      title:
+        mode === "replace"
+          ? `Вопросы заменены (${parsed.length})`
+          : `Добавлено вопросов: ${parsed.length}`,
+      type: "success",
+    });
   };
 
   const handleAddMatchingPair = (qIdx: number) => {
@@ -1266,78 +1266,13 @@ export function CreateTestView({
 
 
       {/* Bulk Import — Sheet (right drawer) */}
-      <Sheet
+      <BulkImportQuestionsDialog
         open={isBulkImportOpen}
-        onOpenChange={(o) => {
-          setIsBulkImportOpen(o);
-          if (!o) setIsFormatsOpen(false);
-        }}
-      >
-        <SheetContent
-          side="right"
-          showCloseButton={false}
-          className="!w-full sm:!max-w-2xl lg:!max-w-3xl flex flex-col p-0 gap-0"
-        >
-          {/* Header */}
-          <div className="p-4 border-b shrink-0">
-            <SheetTitle className="text-sm font-bold flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" /> Быстрый импорт вопросов
-            </SheetTitle>
-            <SheetDescription className="text-xs text-muted-foreground mt-0.5">
-              Вставьте текст с вопросами. Система автоматически определит тип и правильные ответы.
-            </SheetDescription>
-          </div>
-
-          {/* Body */}
-          <div className="flex-1 flex flex-col p-4 gap-3 min-h-0 overflow-y-auto">
-            {/* Textarea — blurs when formats open */}
-            <div
-              className={`flex-1 flex flex-col gap-1.5 min-h-0 transition-all duration-200 ${isFormatsOpen ? "blur-sm opacity-50 pointer-events-none select-none" : ""
-                }`}
-            >
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-medium text-foreground">Текст для импорта</p>
-                {bulkImportText.trim() && (
-                  <span className="text-[11px] text-muted-foreground">
-                    ~{bulkImportText.trim().split(/\n\s*\n/).filter(Boolean).length} вопр.
-                  </span>
-                )}
-              </div>
-              <Textarea
-                placeholder={"1. Какой метод HTTP используется для создания ресурса?\na) GET\n*b) POST\nc) PUT\n\n2. Столица Франции?\n*a) Париж\nb) Берлин"}
-                value={bulkImportText}
-                onChange={(e) => setBulkImportText(e.target.value)}
-                className="flex-1 min-h-[160px] text-xs font-mono bg-background resize-none"
-              />
-            </div>
-
-            {/* Accordion: formats */}
-            <div className="shrink-0">
-              <BulkImportFormatsAccordion isOpen={isFormatsOpen} setIsOpen={setIsFormatsOpen} />
-            </div>
-          </div>
-
-          {/* Footer */}
-          <div className="flex items-center justify-between p-3 border-t bg-background shrink-0">
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => setIsBulkImportOpen(false)}
-              className="h-7 text-xs"
-            >
-              Отмена
-            </Button>
-            <Button
-              size="xs"
-              onClick={handleApplyBulkImport}
-              disabled={!bulkImportText.trim()}
-              className="h-7 px-4 text-xs font-medium gap-1.5"
-            >
-              <FileUp className="h-3.5 w-3.5" /> Импортировать вопросы
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
+        onOpenChange={setIsBulkImportOpen}
+        existingCount={questionDrafts.length}
+        parseQuestions={parseBulkQuestions}
+        onImport={handleBulkImport}
+      />
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
