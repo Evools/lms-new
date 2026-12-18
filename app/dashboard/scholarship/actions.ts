@@ -26,24 +26,6 @@ async function readScholarshipAuditMap(): Promise<Record<string, ScholarshipAudi
   }
 }
 
-async function setScholarshipAuditEntry(
-  groupId: string,
-  month: string,
-  entry: ScholarshipAuditEntry
-) {
-  try {
-    const map = await readScholarshipAuditMap();
-    map[`${groupId}_${month}`] = entry;
-    await prisma.systemSetting.upsert({
-      where: { key: SCHOLARSHIP_AUDIT_KEY },
-      update: { value: JSON.stringify(map) },
-      create: { key: SCHOLARSHIP_AUDIT_KEY, value: JSON.stringify(map) },
-    });
-  } catch (err) {
-    console.error("Failed to save scholarship audit entry:", err);
-  }
-}
-
 export async function getScholarshipDataAction(groupIdParam?: string, monthParam?: string) {
   const session = await auth();
   if (!session?.user) {
@@ -142,8 +124,11 @@ export async function getScholarshipDataAction(groupIdParam?: string, monthParam
     });
 
     if (found) {
-      const auditMap = await readScholarshipAuditMap();
-      const audit = auditMap[`${activeGroupId}_${activeMonth}`];
+      let lastEditorName = found.lastEditedByName || null;
+      if (!lastEditorName) {
+        const auditMap = await readScholarshipAuditMap();
+        lastEditorName = auditMap[`${activeGroupId}_${activeMonth}`]?.name || null;
+      }
       savedRecord = {
         id: found.id,
         groupId: found.groupId,
@@ -152,7 +137,7 @@ export async function getScholarshipDataAction(groupIdParam?: string, monthParam
         subjects: Array.isArray(found.subjects) ? (found.subjects as string[]) : [],
         gradesData: (found.gradesData as any) || {},
         updatedAt: found.updatedAt.toISOString(),
-        lastEditedByName: audit?.name || null,
+        lastEditedByName: lastEditorName,
       };
     }
   }
@@ -206,7 +191,7 @@ export async function saveScholarshipRecordAction(data: {
         month: data.month,
       },
     },
-    select: { updatedAt: true },
+    select: { updatedAt: true, lastEditedByName: true },
   });
 
   if (existingRecord) {
@@ -215,8 +200,11 @@ export async function saveScholarshipRecordAction(data: {
       ? new Date(data.expectedUpdatedAt).getTime()
       : 0;
     if (!data.expectedUpdatedAt || serverTs > expectedTs + 500) {
-      const auditMap = await readScholarshipAuditMap();
-      const lastEditor = auditMap[`${data.groupId}_${data.month}`]?.name;
+      let lastEditor = existingRecord.lastEditedByName || null;
+      if (!lastEditor) {
+        const auditMap = await readScholarshipAuditMap();
+        lastEditor = auditMap[`${data.groupId}_${data.month}`]?.name || null;
+      }
       return {
         success: false,
         conflict: true,
@@ -247,6 +235,9 @@ export async function saveScholarshipRecordAction(data: {
     }
   }
 
+  const editorName = session.user.name || "Преподаватель";
+  const now = new Date();
+
   // 1. Single instant upsert query to database (1 query)
   const upserted = await prisma.scholarshipRecord.upsert({
     where: {
@@ -259,6 +250,8 @@ export async function saveScholarshipRecordAction(data: {
       monthLabel,
       subjects: data.subjects,
       gradesData: sanitizedGradesData,
+      lastEditedByName: editorName,
+      lastEditedAt: now,
     },
     create: {
       groupId: data.groupId,
@@ -266,13 +259,9 @@ export async function saveScholarshipRecordAction(data: {
       monthLabel,
       subjects: data.subjects,
       gradesData: sanitizedGradesData,
+      lastEditedByName: editorName,
+      lastEditedAt: now,
     },
-  });
-
-  const editorName = session.user.name || "Преподаватель";
-  await setScholarshipAuditEntry(data.groupId, data.month, {
-    name: editorName,
-    updatedAt: upserted.updatedAt.toISOString(),
   });
 
   revalidatePath("/dashboard/scholarship");

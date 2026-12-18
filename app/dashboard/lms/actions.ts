@@ -461,32 +461,13 @@ export async function createTopicAction(data: {
     try {
       const gs = await prisma.groupSubject.findUnique({
         where: { id: data.groupSubjectId },
-        select: { subjectId: true },
+        select: { subjectId: true, subject: { select: { isLmsActive: true } } },
       });
-      if (gs?.subjectId) {
-        const setting = await prisma.systemSetting.findUnique({
-          where: { key: "lms_subjects_meta_v1" },
+      if (gs?.subjectId && !gs.subject?.isLmsActive) {
+        await prisma.subject.update({
+          where: { id: gs.subjectId },
+          data: { isLmsActive: true },
         });
-        let metaMap: Record<string, any> = {};
-        if (setting?.value) {
-          try {
-            metaMap = JSON.parse(setting.value);
-          } catch {}
-        }
-        if (!metaMap[gs.subjectId]?.isLmsActive) {
-          metaMap[gs.subjectId] = {
-            ...(metaMap[gs.subjectId] || {}),
-            isLmsActive: true,
-          };
-          await prisma.systemSetting.upsert({
-            where: { key: "lms_subjects_meta_v1" },
-            update: { value: JSON.stringify(metaMap) },
-            create: {
-              key: "lms_subjects_meta_v1",
-              value: JSON.stringify(metaMap),
-            },
-          });
-        }
       }
     } catch {}
 
@@ -577,7 +558,7 @@ export async function getMaterialsDataAction(groupId?: string, topicId?: string,
     const groupSubjects = await prisma.groupSubject.findMany({
       where: groupSubjectWhere,
       include: {
-        subject: { select: { id: true, name: true } },
+        subject: { select: { id: true, name: true, isLmsActive: true } },
         teacher: { select: { name: true } },
         topics: {
           include: {
@@ -590,24 +571,12 @@ export async function getMaterialsDataAction(groupId?: string, topicId?: string,
       },
     });
 
-    // Read subjects extra metadata map (for manual LMS publishing status)
-    const subjectsMetaSetting = await prisma.systemSetting.findUnique({
-      where: { key: "lms_subjects_meta_v1" },
-    });
-    let subjectsMetaMap: Record<string, { isLmsActive?: boolean }> = {};
-    if (subjectsMetaSetting?.value) {
-      try {
-        subjectsMetaMap = JSON.parse(subjectsMetaSetting.value);
-      } catch {}
-    }
-
     // Strict manual mode:
-    // If isLmsActive is explicitly configured: obey it.
+    // If isLmsActive is explicitly configured on Subject: obey it.
     // Otherwise (legacy): show if it has existing topics/materials.
     const activeGroupSubjects = groupSubjects.filter((gs) => {
-      const meta = subjectsMetaMap[gs.subjectId];
-      if (meta?.isLmsActive === true) return true;
-      if (meta?.isLmsActive === false) return false;
+      if (gs.subject.isLmsActive === true) return true;
+      if (gs.subject.isLmsActive === false) return false;
       return gs.topics.length > 0;
     });
 
@@ -615,10 +584,9 @@ export async function getMaterialsDataAction(groupId?: string, topicId?: string,
       role === "STUDENT" ? activeGroupSubjects : groupSubjects;
 
     const subjects: GroupSubjectDTO[] = targetGroupSubjects.map((gs) => {
-      const meta = subjectsMetaMap[gs.subjectId];
       const isLmsActive =
-        meta?.isLmsActive !== undefined
-          ? Boolean(meta.isLmsActive)
+        gs.subject.isLmsActive !== null && gs.subject.isLmsActive !== undefined
+          ? Boolean(gs.subject.isLmsActive)
           : gs.topics.length > 0;
 
       return {

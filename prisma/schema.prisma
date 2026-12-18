@@ -91,6 +91,8 @@ model User {
   achievements    StudentAchievement[]
   uploadedImages  StoredImage[]
   xpTransactions  XpTransaction[]
+  typingAttempts  TypingAttempt[]
+  typingProfile   TypingProfile?
 
   @@index([role, xp])
   @@map("users")
@@ -194,12 +196,17 @@ model GroupStudent {
 }
 
 model Subject {
-  id          String   @id @default(cuid())
-  name        String   @unique
-  code        String?  @unique
-  description String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  name           String   @unique
+  code           String?  @unique
+  description    String?
+  category       String?  // "GENERAL" | "PROFESSIONAL"
+  hoursTotal     Int?
+  assessmentType String?  // "EXAM" | "DIFF_CREDIT" | "CREDIT" | "PRACTICE_WORK"
+  specialtyId    String?
+  isLmsActive    Boolean?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   groupSubjects GroupSubject[]
 
@@ -571,14 +578,16 @@ model PracticeRewrittenDay {
 }
 
 model ScholarshipRecord {
-  id         String   @id @default(cuid())
-  groupId    String
-  month      String   // e.g., "2026-10"
-  monthLabel String?  // e.g., "Октябрь 2026"
-  subjects   Json     // list of subject names: string[]
-  gradesData Json     // student grades matrix: Record<string, StudentGradeRecord>
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id               String    @id @default(cuid())
+  groupId          String
+  month            String    // e.g., "2026-10"
+  monthLabel       String?   // e.g., "Октябрь 2026"
+  subjects         Json      // list of subject names: string[]
+  gradesData       Json      // student grades matrix: Record<string, StudentGradeRecord>
+  lastEditedByName String?
+  lastEditedAt     DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
@@ -659,5 +668,59 @@ model StoredImage {
   @@index([visibility, category])
   @@index([createdAt])
   @@map("stored_images")
+}
+
+// ==========================================
+// TYPING TRAINER (ТРЕНАЖЁР ПЕЧАТИ)
+// ==========================================
+
+model TypingAttempt {
+  id              String   @id @default(cuid())
+  studentId       String
+  groupId         String?
+  groupName       String
+  language        String   // "RU" | "EN" | "CODE"
+  mode            String   // "FREE" | "TIME_15" | ...
+  cpm             Int
+  wpm             Int
+  accuracy        Float
+  errorsCount     Int      @default(0)
+  totalChars      Int
+  durationSeconds Int
+  createdAt       DateTime @default(now())
+
+  student User @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, createdAt])
+  @@index([createdAt])
+  @@map("typing_attempts")
+}
+
+model TypingProfile {
+  studentId      String    @id
+  groupId        String?
+  groupName      String
+  totalAttempts  Int       @default(0)
+  lastAttemptAt  DateTime?
+  bestRuCpm      Int?
+  bestRuWpm      Int?
+  bestRuAccuracy Float?
+  bestRuDate     DateTime?
+  bestEnCpm      Int?
+  bestEnWpm      Int?
+  bestEnAccuracy Float?
+  bestEnDate     DateTime?
+  bestCodeCpm    Int?
+  bestCodeWpm    Int?
+  bestCodeAccuracy Float?
+  bestCodeDate   DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  student User @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([bestRuCpm])
+  @@index([bestEnCpm])
+  @@index([bestCodeCpm])
+  @@map("typing_profiles")
 }
 

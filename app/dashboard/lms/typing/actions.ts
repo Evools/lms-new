@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 
 const TYPING_RECORDS_SETTING_KEY = "lms_typing_records_v1";
+const TYPING_MIGRATED_KEY = "lms_typing_migrated_v1";
 
 export type TypingLanguage = "RU" | "EN" | "CODE";
 export type TypingMode =
@@ -60,40 +61,170 @@ export interface TypingStorePayload {
   studentProfiles: Record<string, StudentTypingProfile>;
 }
 
-async function getTypingStore(): Promise<TypingStorePayload> {
-  try {
-    const setting = await prisma.systemSetting.findUnique({
-      where: { key: TYPING_RECORDS_SETTING_KEY },
-    });
-    if (!setting?.value) {
-      return { attempts: [], studentProfiles: {} };
-    }
-    const parsed = JSON.parse(setting.value);
-    return {
-      attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
-      studentProfiles: typeof parsed.studentProfiles === "object" ? parsed.studentProfiles : {},
-    };
-  } catch (err) {
-    console.error("Error reading typing store:", err);
-    return { attempts: [], studentProfiles: {} };
+function mapProfileToDTO(
+  p: {
+    studentId: string;
+    groupId: string | null;
+    groupName: string;
+    totalAttempts: number;
+    lastAttemptAt: Date | null;
+    bestRuCpm: number | null;
+    bestRuWpm: number | null;
+    bestRuAccuracy: number | null;
+    bestRuDate: Date | null;
+    bestEnCpm: number | null;
+    bestEnWpm: number | null;
+    bestEnAccuracy: number | null;
+    bestEnDate: Date | null;
+    bestCodeCpm: number | null;
+    bestCodeWpm: number | null;
+    bestCodeAccuracy: number | null;
+    bestCodeDate: Date | null;
+    student?: {
+      name: string | null;
+      avatar: string | null;
+      rollNumber: string | null;
+    } | null;
   }
+): StudentTypingProfile {
+  return {
+    studentId: p.studentId,
+    studentName: p.student?.name || "Учащийся",
+    studentAvatar: p.student?.avatar || null,
+    groupId: p.groupId || "general",
+    groupName: p.groupName,
+    rollNumber: p.student?.rollNumber || null,
+    bestRU: p.bestRuCpm
+      ? {
+          cpm: p.bestRuCpm,
+          wpm: p.bestRuWpm ?? Math.round(p.bestRuCpm / 5),
+          accuracy: p.bestRuAccuracy ?? 100,
+          date: (p.bestRuDate || p.lastAttemptAt || new Date()).toISOString(),
+        }
+      : null,
+    bestEN: p.bestEnCpm
+      ? {
+          cpm: p.bestEnCpm,
+          wpm: p.bestEnWpm ?? Math.round(p.bestEnCpm / 5),
+          accuracy: p.bestEnAccuracy ?? 100,
+          date: (p.bestEnDate || p.lastAttemptAt || new Date()).toISOString(),
+        }
+      : null,
+    bestCODE: p.bestCodeCpm
+      ? {
+          cpm: p.bestCodeCpm,
+          wpm: p.bestCodeWpm ?? Math.round(p.bestCodeCpm / 5),
+          accuracy: p.bestCodeAccuracy ?? 100,
+          date: (p.bestCodeDate || p.lastAttemptAt || new Date()).toISOString(),
+        }
+      : null,
+    totalAttempts: p.totalAttempts,
+    lastAttemptAt: p.lastAttemptAt ? p.lastAttemptAt.toISOString() : null,
+  };
 }
 
-async function saveTypingStore(payload: TypingStorePayload) {
-  try {
-    await prisma.systemSetting.upsert({
-      where: { key: TYPING_RECORDS_SETTING_KEY },
-      update: {
-        value: JSON.stringify(payload),
-      },
-      create: {
-        key: TYPING_RECORDS_SETTING_KEY,
-        value: JSON.stringify(payload),
-      },
-    });
-  } catch (err) {
-    console.error("Error saving typing store:", err);
-  }
+let migrationPromise: Promise<void> | null = null;
+
+async function ensureTypingMigrated(): Promise<void> {
+  if (migrationPromise) return migrationPromise;
+  migrationPromise = (async () => {
+    try {
+      const migratedFlag = await prisma.systemSetting.findUnique({
+        where: { key: TYPING_MIGRATED_KEY },
+      });
+      if (migratedFlag?.value === "true") return;
+
+      const setting = await prisma.systemSetting.findUnique({
+        where: { key: TYPING_RECORDS_SETTING_KEY },
+      });
+
+      if (setting?.value) {
+        const parsed = JSON.parse(setting.value) as Partial<TypingStorePayload>;
+        const profilesObj =
+          parsed.studentProfiles && typeof parsed.studentProfiles === "object"
+            ? parsed.studentProfiles
+            : {};
+        const attemptsArr = Array.isArray(parsed.attempts) ? parsed.attempts : [];
+
+        const candidateStudentIds = Array.from(
+          new Set([
+            ...Object.keys(profilesObj),
+            ...attemptsArr.map((a) => a.studentId).filter(Boolean),
+          ])
+        );
+
+        if (candidateStudentIds.length > 0) {
+          const existingUsers = await prisma.user.findMany({
+            where: { id: { in: candidateStudentIds } },
+            select: { id: true },
+          });
+          const validIds = new Set(existingUsers.map((u) => u.id));
+
+          for (const [stId, prof] of Object.entries(profilesObj)) {
+            if (!validIds.has(stId) || !prof) continue;
+            await prisma.typingProfile.upsert({
+              where: { studentId: stId },
+              update: {},
+              create: {
+                studentId: stId,
+                groupId: prof.groupId || null,
+                groupName: prof.groupName || "Лицей",
+                totalAttempts: Number(prof.totalAttempts) || 0,
+                lastAttemptAt: prof.lastAttemptAt ? new Date(prof.lastAttemptAt) : null,
+                bestRuCpm: prof.bestRU?.cpm ?? null,
+                bestRuWpm: prof.bestRU?.wpm ?? null,
+                bestRuAccuracy: prof.bestRU?.accuracy ?? null,
+                bestRuDate: prof.bestRU?.date ? new Date(prof.bestRU.date) : null,
+                bestEnCpm: prof.bestEN?.cpm ?? null,
+                bestEnWpm: prof.bestEN?.wpm ?? null,
+                bestEnAccuracy: prof.bestEN?.accuracy ?? null,
+                bestEnDate: prof.bestEN?.date ? new Date(prof.bestEN.date) : null,
+                bestCodeCpm: prof.bestCODE?.cpm ?? null,
+                bestCodeWpm: prof.bestCODE?.wpm ?? null,
+                bestCodeAccuracy: prof.bestCODE?.accuracy ?? null,
+                bestCodeDate: prof.bestCODE?.date ? new Date(prof.bestCODE.date) : null,
+              },
+            });
+          }
+
+          const validAttempts = attemptsArr
+            .filter((a) => a && validIds.has(a.studentId))
+            .map((a) => ({
+              studentId: a.studentId,
+              groupId: a.groupId || null,
+              groupName: a.groupName || "Лицей",
+              language: a.language || "RU",
+              mode: a.mode || "FREE",
+              cpm: Math.round(Number(a.cpm) || 0),
+              wpm: Math.round(Number(a.wpm) || 0),
+              accuracy: Number(a.accuracy) || 0,
+              errorsCount: Math.max(0, Math.round(Number(a.errorsCount) || 0)),
+              totalChars: Math.max(0, Math.round(Number(a.totalChars) || 0)),
+              durationSeconds: Math.max(1, Math.round(Number(a.durationSeconds) || 1)),
+              createdAt: a.createdAt ? new Date(a.createdAt) : new Date(),
+            }));
+
+          if (validAttempts.length > 0) {
+            await prisma.typingAttempt.createMany({
+              data: validAttempts,
+              skipDuplicates: true,
+            });
+          }
+        }
+      }
+
+      await prisma.systemSetting.upsert({
+        where: { key: TYPING_MIGRATED_KEY },
+        update: { value: "true" },
+        create: { key: TYPING_MIGRATED_KEY, value: "true" },
+      });
+    } catch (err) {
+      console.error("Error migrating typing store:", err);
+    } finally {
+      migrationPromise = null;
+    }
+  })();
+  return migrationPromise;
 }
 
 /**
@@ -173,10 +304,14 @@ export async function saveTypingAttemptAction(data: {
     };
   }
 
-  const store = await getTypingStore();
-  const lastAttemptIso = store.studentProfiles[session.user.id]?.lastAttemptAt;
-  if (lastAttemptIso) {
-    const secondsSinceLast = (Date.now() - new Date(lastAttemptIso).getTime()) / 1000;
+  await ensureTypingMigrated();
+
+  const existingProfileRow = await prisma.typingProfile.findUnique({
+    where: { studentId: session.user.id },
+  });
+
+  if (existingProfileRow?.lastAttemptAt) {
+    const secondsSinceLast = (Date.now() - existingProfileRow.lastAttemptAt.getTime()) / 1000;
     if (Number.isFinite(secondsSinceLast) && secondsSinceLast < Math.min(duration, 8)) {
       return {
         success: false,
@@ -199,73 +334,95 @@ export async function saveTypingAttemptAction(data: {
   }
 
   const enrollment = user.studentEnrollments[0];
-  const groupId = enrollment?.group?.id || "general";
+  const groupId = enrollment?.group?.id || null;
   const groupName = enrollment?.group?.name || "Лицей";
+  const now = new Date();
+  const safeWpm = Math.round(cpm / 5);
+  const safeAccuracy = Number(accuracy.toFixed(1));
+  const safeDuration = Math.round(duration);
+
+  const createdAttempt = await prisma.typingAttempt.create({
+    data: {
+      studentId: user.id,
+      groupId,
+      groupName,
+      language: data.language,
+      mode: data.mode,
+      cpm,
+      wpm: safeWpm,
+      accuracy: safeAccuracy,
+      errorsCount: safeErrors,
+      totalChars,
+      durationSeconds: safeDuration,
+      createdAt: now,
+    },
+  });
+
+  const isBetterRu =
+    data.language === "RU" && (!existingProfileRow?.bestRuCpm || cpm > existingProfileRow.bestRuCpm);
+  const isBetterEn =
+    data.language === "EN" && (!existingProfileRow?.bestEnCpm || cpm > existingProfileRow.bestEnCpm);
+  const isBetterCode =
+    data.language === "CODE" &&
+    (!existingProfileRow?.bestCodeCpm || cpm > existingProfileRow.bestCodeCpm);
+
+  const upsertedProfile = await prisma.typingProfile.upsert({
+    where: { studentId: user.id },
+    update: {
+      groupId,
+      groupName,
+      totalAttempts: { increment: 1 },
+      lastAttemptAt: now,
+      ...(isBetterRu
+        ? { bestRuCpm: cpm, bestRuWpm: safeWpm, bestRuAccuracy: safeAccuracy, bestRuDate: now }
+        : {}),
+      ...(isBetterEn
+        ? { bestEnCpm: cpm, bestEnWpm: safeWpm, bestEnAccuracy: safeAccuracy, bestEnDate: now }
+        : {}),
+      ...(isBetterCode
+        ? { bestCodeCpm: cpm, bestCodeWpm: safeWpm, bestCodeAccuracy: safeAccuracy, bestCodeDate: now }
+        : {}),
+    },
+    create: {
+      studentId: user.id,
+      groupId,
+      groupName,
+      totalAttempts: 1,
+      lastAttemptAt: now,
+      ...(data.language === "RU"
+        ? { bestRuCpm: cpm, bestRuWpm: safeWpm, bestRuAccuracy: safeAccuracy, bestRuDate: now }
+        : {}),
+      ...(data.language === "EN"
+        ? { bestEnCpm: cpm, bestEnWpm: safeWpm, bestEnAccuracy: safeAccuracy, bestEnDate: now }
+        : {}),
+      ...(data.language === "CODE"
+        ? { bestCodeCpm: cpm, bestCodeWpm: safeWpm, bestCodeAccuracy: safeAccuracy, bestCodeDate: now }
+        : {}),
+    },
+    include: {
+      student: { select: { name: true, avatar: true, rollNumber: true } },
+    },
+  });
 
   const newAttempt: TypingAttemptItem = {
-    id: `type_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+    id: createdAttempt.id,
     studentId: user.id,
     studentName: user.name || "Учащийся",
     studentAvatar: user.avatar,
-    groupId,
+    groupId: groupId || "general",
     groupName,
     language: data.language,
     mode: data.mode,
-    cpm,
-    wpm: Math.round(cpm / 5),
-    accuracy: Number(accuracy.toFixed(1)),
-    errorsCount: safeErrors,
-    totalChars,
-    durationSeconds: Math.round(duration),
-    createdAt: new Date().toISOString(),
+    cpm: createdAttempt.cpm,
+    wpm: createdAttempt.wpm,
+    accuracy: createdAttempt.accuracy,
+    errorsCount: createdAttempt.errorsCount,
+    totalChars: createdAttempt.totalChars,
+    durationSeconds: createdAttempt.durationSeconds,
+    createdAt: createdAttempt.createdAt.toISOString(),
   };
 
-  // 1. Keep last 500 attempts in history
-  store.attempts.unshift(newAttempt);
-  if (store.attempts.length > 500) {
-    store.attempts = store.attempts.slice(0, 500);
-  }
-
-  // 2. Update Student Profile record
-  const existingProfile = store.studentProfiles[user.id] || {
-    studentId: user.id,
-    studentName: user.name || "Учащийся",
-    studentAvatar: user.avatar,
-    groupId,
-    groupName,
-    rollNumber: (user as any).rollNumber || null,
-    totalAttempts: 0,
-  };
-
-  existingProfile.totalAttempts = (existingProfile.totalAttempts || 0) + 1;
-  existingProfile.lastAttemptAt = newAttempt.createdAt;
-  existingProfile.groupId = groupId;
-  existingProfile.groupName = groupName;
-
-  const candidateRecord: StudentBestTypingRecord = {
-    cpm: newAttempt.cpm,
-    wpm: newAttempt.wpm,
-    accuracy: newAttempt.accuracy,
-    date: newAttempt.createdAt,
-  };
-
-  if (data.language === "RU") {
-    if (!existingProfile.bestRU || candidateRecord.cpm > existingProfile.bestRU.cpm) {
-      existingProfile.bestRU = candidateRecord;
-    }
-  } else if (data.language === "EN") {
-    if (!existingProfile.bestEN || candidateRecord.cpm > existingProfile.bestEN.cpm) {
-      existingProfile.bestEN = candidateRecord;
-    }
-  } else if (data.language === "CODE") {
-    if (!existingProfile.bestCODE || candidateRecord.cpm > existingProfile.bestCODE.cpm) {
-      existingProfile.bestCODE = candidateRecord;
-    }
-  }
-
-  store.studentProfiles[user.id] = existingProfile;
-
-  await saveTypingStore(store);
+  const existingProfile = mapProfileToDTO(upsertedProfile);
 
   revalidatePath("/dashboard/lms/typing");
   revalidatePath(`/dashboard/students/${user.id}`);
@@ -321,45 +478,91 @@ export async function getTypingDataAction(selectedGroupId?: string) {
     }),
   ]);
 
+  await ensureTypingMigrated();
+
   const userGroupId = currentUser?.studentEnrollments[0]?.group?.id || groups[0]?.id;
   const activeGroupId = selectedGroupId || userGroupId;
+  const targetGroup = groups.find((g) => g.id === activeGroupId) || groups[0];
+  const groupStudentIds = targetGroup ? targetGroup.students.map((s) => s.student.id) : [];
 
-  const store = await getTypingStore();
+  const profileInclude = {
+    student: { select: { name: true, avatar: true, rollNumber: true } },
+  };
 
-  // Top 20 Leaderboard (Best CPM by language)
-  const allProfiles = Object.values(store.studentProfiles);
+  const [topRuRows, topEnRows, topCodeRows, myProfileRow, myAttemptRows, groupProfileRows] =
+    await Promise.all([
+      prisma.typingProfile.findMany({
+        where: { bestRuCpm: { gt: 0 } },
+        orderBy: { bestRuCpm: "desc" },
+        take: 20,
+        include: profileInclude,
+      }),
+      prisma.typingProfile.findMany({
+        where: { bestEnCpm: { gt: 0 } },
+        orderBy: { bestEnCpm: "desc" },
+        take: 20,
+        include: profileInclude,
+      }),
+      prisma.typingProfile.findMany({
+        where: { bestCodeCpm: { gt: 0 } },
+        orderBy: { bestCodeCpm: "desc" },
+        take: 20,
+        include: profileInclude,
+      }),
+      prisma.typingProfile.findUnique({
+        where: { studentId: userId },
+        include: profileInclude,
+      }),
+      prisma.typingAttempt.findMany({
+        where: { studentId: userId },
+        orderBy: { createdAt: "desc" },
+        take: 15,
+        include: {
+          student: { select: { name: true, avatar: true } },
+        },
+      }),
+      groupStudentIds.length > 0
+        ? prisma.typingProfile.findMany({
+            where: { studentId: { in: groupStudentIds } },
+            include: profileInclude,
+          })
+        : Promise.resolve([]),
+    ]);
 
-  const topRU = [...allProfiles]
-    .filter((p) => p.bestRU && p.bestRU.cpm > 0)
-    .sort((a, b) => (b.bestRU?.cpm || 0) - (a.bestRU?.cpm || 0))
-    .slice(0, 20);
+  const topRU = topRuRows.map(mapProfileToDTO);
+  const topEN = topEnRows.map(mapProfileToDTO);
+  const topCODE = topCodeRows.map(mapProfileToDTO);
+  const myProfile = myProfileRow ? mapProfileToDTO(myProfileRow) : null;
 
-  const topEN = [...allProfiles]
-    .filter((p) => p.bestEN && p.bestEN.cpm > 0)
-    .sort((a, b) => (b.bestEN?.cpm || 0) - (a.bestEN?.cpm || 0))
-    .slice(0, 20);
-
-  const topCODE = [...allProfiles]
-    .filter((p) => p.bestCODE && p.bestCODE.cpm > 0)
-    .sort((a, b) => (b.bestCODE?.cpm || 0) - (a.bestCODE?.cpm || 0))
-    .slice(0, 20);
-
-  // Current student's recent attempts (last 15)
-  const myRecentAttempts = store.attempts
-    .filter((a) => a.studentId === userId)
-    .slice(0, 15);
-
-  const myProfile = store.studentProfiles[userId] || null;
+  const myRecentAttempts: TypingAttemptItem[] = myAttemptRows.map((a) => ({
+    id: a.id,
+    studentId: a.studentId,
+    studentName: a.student?.name || "Учащийся",
+    studentAvatar: a.student?.avatar || null,
+    groupId: a.groupId || "general",
+    groupName: a.groupName,
+    language: a.language as TypingLanguage,
+    mode: a.mode as TypingMode,
+    cpm: a.cpm,
+    wpm: a.wpm,
+    accuracy: a.accuracy,
+    errorsCount: a.errorsCount,
+    totalChars: a.totalChars,
+    durationSeconds: a.durationSeconds,
+    createdAt: a.createdAt.toISOString(),
+  }));
 
   // If teacher or admin, calculate group analytics
   let groupAnalytics = null;
-  const targetGroup = groups.find((g) => g.id === activeGroupId) || groups[0];
 
   if (targetGroup) {
     const groupStudents = targetGroup.students.map((s) => s.student);
+    const groupProfileMap = new Map(
+      groupProfileRows.map((p) => [p.studentId, mapProfileToDTO(p)])
+    );
 
     const studentRows = groupStudents.map((st) => {
-      const prof = store.studentProfiles[st.id];
+      const prof = groupProfileMap.get(st.id);
       return {
         studentId: st.id,
         studentName: st.name,
@@ -443,7 +646,23 @@ export async function resetTypingLeaderboardAction() {
   }
 
   try {
-    await saveTypingStore({ attempts: [], studentProfiles: {} });
+    await prisma.$transaction([
+      prisma.typingAttempt.deleteMany({}),
+      prisma.typingProfile.deleteMany({}),
+      prisma.systemSetting.upsert({
+        where: { key: TYPING_MIGRATED_KEY },
+        update: { value: "true" },
+        create: { key: TYPING_MIGRATED_KEY, value: "true" },
+      }),
+      prisma.systemSetting.upsert({
+        where: { key: TYPING_RECORDS_SETTING_KEY },
+        update: { value: JSON.stringify({ attempts: [], studentProfiles: {} }) },
+        create: {
+          key: TYPING_RECORDS_SETTING_KEY,
+          value: JSON.stringify({ attempts: [], studentProfiles: {} }),
+        },
+      }),
+    ]);
     revalidatePath("/dashboard/lms/typing");
     return { success: true };
   } catch (error) {

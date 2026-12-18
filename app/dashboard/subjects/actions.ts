@@ -72,6 +72,7 @@ export interface SpecialtyOptionDTO {
 }
 
 const SUBJECTS_META_KEY = "lms_subjects_meta_v1";
+const SUBJECTS_META_MIGRATED_KEY = "lms_subjects_meta_migrated_v1";
 
 function canManageSubjects(role?: string | null): boolean {
   return role === "ADMIN" || role === "ADMINISTRATION" || role === "TEACHER";
@@ -121,33 +122,64 @@ function inferSubjectMeta(
   };
 }
 
-async function readSubjectsMetaMap(): Promise<Record<string, SubjectExtraMeta>> {
-  try {
-    const setting = await prisma.systemSetting.findUnique({
-      where: { key: SUBJECTS_META_KEY },
-    });
-    if (!setting?.value) return {};
-    const parsed = JSON.parse(setting.value);
-    if (parsed && typeof parsed === "object") {
-      return parsed as Record<string, SubjectExtraMeta>;
-    }
-    return {};
-  } catch {
-    return {};
-  }
-}
+let subjectsMetaMigrationPromise: Promise<void> | null = null;
 
-async function writeSubjectsMetaMap(
-  map: Record<string, SubjectExtraMeta>
-): Promise<void> {
-  await prisma.systemSetting.upsert({
-    where: { key: SUBJECTS_META_KEY },
-    update: { value: JSON.stringify(map) },
-    create: {
-      key: SUBJECTS_META_KEY,
-      value: JSON.stringify(map),
-    },
-  });
+async function ensureSubjectsMetaMigrated(): Promise<void> {
+  if (subjectsMetaMigrationPromise) return subjectsMetaMigrationPromise;
+  subjectsMetaMigrationPromise = (async () => {
+    try {
+      const migrated = await prisma.systemSetting.findUnique({
+        where: { key: SUBJECTS_META_MIGRATED_KEY },
+      });
+      if (migrated?.value === "true") return;
+
+      const setting = await prisma.systemSetting.findUnique({
+        where: { key: SUBJECTS_META_KEY },
+      });
+      if (setting?.value) {
+        const parsed = JSON.parse(setting.value) as Record<string, SubjectExtraMeta>;
+        if (parsed && typeof parsed === "object") {
+          const ids = Object.keys(parsed);
+          if (ids.length > 0) {
+            const existing = await prisma.subject.findMany({
+              where: { id: { in: ids } },
+              select: { id: true },
+            });
+            const existingIds = new Set(existing.map((s) => s.id));
+
+            for (const [subjId, meta] of Object.entries(parsed)) {
+              if (!existingIds.has(subjId) || !meta) continue;
+              await prisma.subject.update({
+                where: { id: subjId },
+                data: {
+                  category: meta.category ? normalizeCategory(meta.category) : undefined,
+                  hoursTotal:
+                    typeof meta.hoursTotal === "number" && meta.hoursTotal > 0
+                      ? meta.hoursTotal
+                      : undefined,
+                  assessmentType: meta.assessmentType || undefined,
+                  specialtyId: meta.specialtyId ?? undefined,
+                  isLmsActive:
+                    meta.isLmsActive !== undefined ? Boolean(meta.isLmsActive) : undefined,
+                },
+              });
+            }
+          }
+        }
+      }
+
+      await prisma.systemSetting.upsert({
+        where: { key: SUBJECTS_META_MIGRATED_KEY },
+        update: { value: "true" },
+        create: { key: SUBJECTS_META_MIGRATED_KEY, value: "true" },
+      });
+    } catch (err) {
+      console.error("ensureSubjectsMetaMigrated error:", err);
+    } finally {
+      subjectsMetaMigrationPromise = null;
+    }
+  })();
+  return subjectsMetaMigrationPromise;
 }
 
 export async function getSubjectsDataAction() {
@@ -163,7 +195,9 @@ export async function getSubjectsDataAction() {
       };
     }
 
-    const [subjects, bindings, teachers, groups, specialties, metaMap] =
+    await ensureSubjectsMetaMigrated();
+
+    const [subjects, bindings, teachers, groups, specialties] =
       await Promise.all([
         prisma.subject.findMany({
           orderBy: { name: "asc" },
@@ -213,21 +247,19 @@ export async function getSubjectsDataAction() {
           select: { id: true, name: true, code: true },
           orderBy: { name: "asc" },
         }),
-        readSubjectsMetaMap(),
       ]);
 
     const specialtyById = new Map(specialties.map((sp) => [sp.id, sp.name]));
 
     const subjectDTOs: SubjectDTO[] = subjects.map((s) => {
-      const savedMeta = metaMap[s.id];
       const fallback = inferSubjectMeta(s.name, s.code);
-      const category = savedMeta?.category
-        ? normalizeCategory(savedMeta.category)
+      const category = s.category
+        ? normalizeCategory(s.category)
         : fallback.category;
-      const hoursTotal = savedMeta?.hoursTotal || fallback.hoursTotal;
+      const hoursTotal = s.hoursTotal || fallback.hoursTotal;
       const assessmentType =
-        savedMeta?.assessmentType || fallback.assessmentType;
-      const specialtyId = savedMeta?.specialtyId || null;
+        (s.assessmentType as SubjectAssessmentType) || fallback.assessmentType;
+      const specialtyId = s.specialtyId || null;
 
       let materialsCount = 0;
       let assignmentsCount = 0;
@@ -237,8 +269,8 @@ export async function getSubjectsDataAction() {
       }
 
       const isLmsActive =
-        savedMeta?.isLmsActive !== undefined
-          ? Boolean(savedMeta.isLmsActive)
+        s.isLmsActive !== null && s.isLmsActive !== undefined
+          ? Boolean(s.isLmsActive)
           : materialsCount > 0;
 
       return {
@@ -332,26 +364,21 @@ export async function createSubjectAction(data: {
         error: "Дисциплина с таким названием уже существует",
       };
 
+    const fallback = inferSubjectMeta(data.name.trim(), data.code?.trim() || null);
     const created = await prisma.subject.create({
       data: {
         name: data.name.trim(),
         code: data.code?.trim() || null,
         description: data.description?.trim() || null,
+        category: data.category ? normalizeCategory(data.category) : fallback.category,
+        hoursTotal:
+          Number(data.hoursTotal) > 0 ? Number(data.hoursTotal) : fallback.hoursTotal,
+        assessmentType: data.assessmentType || fallback.assessmentType,
+        specialtyId:
+          data.specialtyId && data.specialtyId !== "ALL" ? data.specialtyId : null,
+        isLmsActive: Boolean(data.isLmsActive),
       },
     });
-
-    const metaMap = await readSubjectsMetaMap();
-    const fallback = inferSubjectMeta(created.name, created.code);
-    metaMap[created.id] = {
-      category: data.category ? normalizeCategory(data.category) : fallback.category,
-      hoursTotal:
-        Number(data.hoursTotal) > 0 ? Number(data.hoursTotal) : fallback.hoursTotal,
-      assessmentType: data.assessmentType || fallback.assessmentType,
-      specialtyId:
-        data.specialtyId && data.specialtyId !== "ALL" ? data.specialtyId : null,
-      isLmsActive: Boolean(data.isLmsActive),
-    };
-    await writeSubjectsMetaMap(metaMap);
 
     revalidatePath("/dashboard/subjects");
     revalidatePath("/dashboard/lms/materials");
@@ -407,38 +434,38 @@ export async function updateSubjectAction(
       };
     }
 
-    const updated = await prisma.subject.update({
+    const existing = await prisma.subject.findUnique({
+      where: { id: subjectId },
+    });
+    const fallback = inferSubjectMeta(data.name.trim(), data.code?.trim() || null);
+
+    await prisma.subject.update({
       where: { id: subjectId },
       data: {
         name: data.name.trim(),
         code: data.code?.trim() || null,
         description: data.description?.trim() || null,
+        category: data.category
+          ? normalizeCategory(data.category)
+          : normalizeCategory(existing?.category || fallback.category),
+        hoursTotal:
+          typeof data.hoursTotal === "number" && data.hoursTotal > 0
+            ? data.hoursTotal
+            : existing?.hoursTotal || fallback.hoursTotal,
+        assessmentType:
+          data.assessmentType || existing?.assessmentType || fallback.assessmentType,
+        specialtyId:
+          data.specialtyId === undefined
+            ? existing?.specialtyId ?? null
+            : data.specialtyId && data.specialtyId !== "ALL"
+              ? data.specialtyId
+              : null,
+        isLmsActive:
+          data.isLmsActive !== undefined
+            ? data.isLmsActive
+            : existing?.isLmsActive ?? false,
       },
     });
-
-    const metaMap = await readSubjectsMetaMap();
-    const prev = metaMap[subjectId] || inferSubjectMeta(updated.name, updated.code);
-    metaMap[subjectId] = {
-      category: data.category
-        ? normalizeCategory(data.category)
-        : normalizeCategory(prev.category),
-      hoursTotal:
-        typeof data.hoursTotal === "number" && data.hoursTotal > 0
-          ? data.hoursTotal
-          : prev.hoursTotal,
-      assessmentType: data.assessmentType || prev.assessmentType,
-      specialtyId:
-        data.specialtyId === undefined
-          ? prev.specialtyId
-          : data.specialtyId && data.specialtyId !== "ALL"
-            ? data.specialtyId
-            : null,
-      isLmsActive:
-        data.isLmsActive !== undefined
-          ? data.isLmsActive
-          : Boolean(prev.isLmsActive),
-    };
-    await writeSubjectsMetaMap(metaMap);
 
     revalidatePath("/dashboard/subjects");
     revalidatePath("/dashboard/lms/materials");
@@ -466,17 +493,10 @@ export async function toggleSubjectLmsAction(
   }
 
   try {
-    const metaMap = await readSubjectsMetaMap();
-    const prev = metaMap[subjectId] || {
-      category: "PROFESSIONAL",
-      hoursTotal: 72,
-      assessmentType: "DIFF_CREDIT",
-    };
-    metaMap[subjectId] = {
-      ...prev,
-      isLmsActive,
-    };
-    await writeSubjectsMetaMap(metaMap);
+    await prisma.subject.update({
+      where: { id: subjectId },
+      data: { isLmsActive },
+    });
 
     revalidatePath("/dashboard/subjects");
     revalidatePath("/dashboard/lms/materials");
@@ -497,11 +517,6 @@ export async function deleteSubjectAction(subjectId: string) {
 
   try {
     await prisma.subject.delete({ where: { id: subjectId } });
-    const metaMap = await readSubjectsMetaMap();
-    if (metaMap[subjectId]) {
-      delete metaMap[subjectId];
-      await writeSubjectsMetaMap(metaMap);
-    }
     revalidatePath("/dashboard/subjects");
     revalidatePath("/dashboard/schedule");
     revalidatePath("/dashboard/groups");
