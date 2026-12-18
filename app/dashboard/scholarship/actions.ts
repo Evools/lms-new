@@ -317,3 +317,132 @@ export async function updateStudentRollNumberAction(studentId: string, rollNumbe
   revalidatePath("/dashboard/scholarship");
   return { success: true };
 }
+
+function percentToFiveScale(pct: number): number {
+  if (pct >= 85) return 5;
+  if (pct >= 70) return 4;
+  if (pct >= 50) return 3;
+  return 2;
+}
+
+/**
+ * Collect graded assignments and test submissions for the group & month
+ * and return them as 2..5 grade strings per student/subject without overwriting DB.
+ */
+export async function syncScholarshipGradesFromLmsAction(
+  groupId: string,
+  month: string
+) {
+  const session = await auth();
+  if (!session?.user || session.user.role === "STUDENT") {
+    return { success: false, error: "Недостаточно прав" };
+  }
+
+  if (session.user.role === "TEACHER") {
+    const isTeacherGroup = await prisma.group.findFirst({
+      where: {
+        id: groupId,
+        OR: [
+          { curatorId: session.user.id },
+          { classTeacherId: session.user.id },
+          { additionalTeachers: { some: { teacherId: session.user.id } } },
+          { groupSubjects: { some: { teacherId: session.user.id } } },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!isTeacherGroup) {
+      return { success: false, error: "Нет доступа к этой группе" };
+    }
+  }
+
+  const [yearStr, monthStr] = month.split("-");
+  const year = parseInt(yearStr, 10);
+  const monthIdx = parseInt(monthStr, 10) - 1;
+  if (Number.isNaN(year) || Number.isNaN(monthIdx) || monthIdx < 0 || monthIdx > 11) {
+    return { success: false, error: "Некорректный формат месяца" };
+  }
+
+  const monthStart = new Date(Date.UTC(year, monthIdx, 1, 0, 0, 0));
+  const monthEnd = new Date(Date.UTC(year, monthIdx + 1, 1, 0, 0, 0));
+
+  const [assignmentSubs, testSubs] = await Promise.all([
+    prisma.assignmentSubmission.findMany({
+      where: {
+        assignment: { groupSubject: { groupId } },
+        grade: { not: null },
+        OR: [
+          { reviewedAt: { gte: monthStart, lt: monthEnd } },
+          { reviewedAt: null, submittedAt: { gte: monthStart, lt: monthEnd } },
+        ],
+      },
+      select: {
+        studentId: true,
+        grade: true,
+        assignment: {
+          select: {
+            groupSubject: {
+              select: { subject: { select: { name: true } } },
+            },
+          },
+        },
+      },
+      orderBy: { submittedAt: "asc" },
+    }),
+    prisma.testSubmission.findMany({
+      where: {
+        test: { groupSubject: { groupId } },
+        submittedAt: { gte: monthStart, lt: monthEnd },
+        maxScore: { gt: 0 },
+      },
+      select: {
+        studentId: true,
+        score: true,
+        maxScore: true,
+        test: {
+          select: {
+            groupSubject: {
+              select: { subject: { select: { name: true } } },
+            },
+          },
+        },
+      },
+      orderBy: { submittedAt: "asc" },
+    }),
+  ]);
+
+  const suggestedGrades: Record<string, Record<string, string>> = {};
+  const subjectsSet = new Set<string>();
+  let entriesCount = 0;
+
+  const pushGrade = (studentId: string, subjectName: string, gradeNum: number) => {
+    if (!suggestedGrades[studentId]) suggestedGrades[studentId] = {};
+    const prev = suggestedGrades[studentId][subjectName] || "";
+    suggestedGrades[studentId][subjectName] = `${prev}${gradeNum}`;
+    subjectsSet.add(subjectName);
+    entriesCount++;
+  };
+
+  for (const sub of assignmentSubs) {
+    const subjName = sub.assignment?.groupSubject?.subject?.name;
+    if (!subjName || sub.grade === null || sub.grade === undefined) continue;
+    const raw = Number(sub.grade);
+    if (!Number.isFinite(raw) || raw <= 0) continue;
+    const fiveScale = raw <= 5 ? Math.max(2, Math.min(5, Math.round(raw))) : percentToFiveScale(raw);
+    pushGrade(sub.studentId, subjName, fiveScale);
+  }
+
+  for (const sub of testSubs) {
+    const subjName = sub.test?.groupSubject?.subject?.name;
+    if (!subjName || sub.maxScore <= 0) continue;
+    const pct = (sub.score / sub.maxScore) * 100;
+    pushGrade(sub.studentId, subjName, percentToFiveScale(pct));
+  }
+
+  return {
+    success: true,
+    suggestedGrades,
+    subjectsFound: Array.from(subjectsSet),
+    entriesCount,
+  };
+}

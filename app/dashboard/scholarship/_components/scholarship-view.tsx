@@ -14,7 +14,10 @@ import {
   parseGradeString,
 } from "../_lib/scholarship-calculator";
 import { exportScholarshipDocx } from "../_lib/export-scholarship-docx";
-import { saveScholarshipRecordAction } from "../actions";
+import {
+  saveScholarshipRecordAction,
+  syncScholarshipGradesFromLmsAction,
+} from "../actions";
 import { AddSubjectDialog } from "./dialogs/add-subject-dialog";
 import { ScholarshipPrintDocument } from "./scholarship-print-document";
 import { Button } from "@/components/ui/button";
@@ -194,6 +197,63 @@ export function ScholarshipView({
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [hasUnsavedChanges]);
+
+  // Pull graded homework & test results for the active month into empty cells
+  const handleSyncFromLms = () => {
+    if (!currentGroup) return;
+    startTransition(async () => {
+      const res = await syncScholarshipGradesFromLmsAction(
+        currentGroup.id,
+        selectedMonth
+      );
+      if (!res.success || !res.suggestedGrades) {
+        setConflictError(res.error || "Не удалось собрать оценки из журнала ДЗ и тестов");
+        return;
+      }
+
+      if ((res.entriesCount || 0) === 0) {
+        setSaveSuccessMessage("За выбранный месяц нет оценённых ДЗ и тестов");
+        setTimeout(() => setSaveSuccessMessage(null), 3500);
+        return;
+      }
+
+      if (res.subjectsFound && res.subjectsFound.length > 0) {
+        setSubjects((prev) => {
+          const next = [...prev];
+          for (const s of res.subjectsFound!) {
+            if (!next.includes(s)) next.push(s);
+          }
+          return next;
+        });
+      }
+
+      let filledCells = 0;
+      setGradesData((prev) => {
+        const next: Record<string, Record<string, string>> = { ...prev };
+        for (const [studentId, subjMap] of Object.entries(res.suggestedGrades!)) {
+          const currentStudentMap = { ...(next[studentId] || {}) };
+          for (const [subjName, gradesStr] of Object.entries(subjMap)) {
+            if (!currentStudentMap[subjName] || !currentStudentMap[subjName].trim()) {
+              currentStudentMap[subjName] = gradesStr;
+              filledCells++;
+            }
+          }
+          next[studentId] = currentStudentMap;
+        }
+        return next;
+      });
+
+      if (filledCells > 0) {
+        setHasUnsavedChanges(true);
+        setSaveSuccessMessage(
+          `Подтянуто оценок из ДЗ и тестов: ${res.entriesCount} (проверьте и нажмите «Сохранить»)`
+        );
+      } else {
+        setSaveSuccessMessage("Все найденные ячейки уже заполнены вручную");
+      }
+      setTimeout(() => setSaveSuccessMessage(null), 4000);
+    });
+  };
 
   // Reload fresh data from database (discarding any unsaved local edits)
   const handleRefreshFromDb = () => {
@@ -697,7 +757,11 @@ export function ScholarshipView({
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52 text-xs">
+                <DropdownMenuContent align="end" className="w-56 text-xs">
+                  <DropdownMenuItem onClick={handleSyncFromLms} className="gap-2 cursor-pointer">
+                    <BookMarked className="h-3.5 w-3.5 text-primary" />
+                    <span>Собрать оценки из ДЗ и тестов</span>
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => window.print()} className="gap-2 cursor-pointer">
                     <Printer className="h-3.5 w-3.5 text-muted-foreground" />
                     <span>Печать (2 страницы)</span>
