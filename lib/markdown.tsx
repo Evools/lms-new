@@ -221,7 +221,7 @@ function normalizeLanguage(lang?: string): string {
 }
 
 /** Code block with Prism syntax highlighting and 1-click Copy */
-function CodeBlock({
+export function CodeBlock({
   code,
   language,
 }: {

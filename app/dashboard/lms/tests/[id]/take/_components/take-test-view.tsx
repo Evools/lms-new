@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
+import { CodeBlock } from "@/lib/markdown";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1463,8 +1464,8 @@ function QuestionCard({
         </div>
 
         {qCode && (
-          <div className="bg-muted/80 text-foreground font-mono text-[11px] p-3 rounded-lg border overflow-x-auto leading-normal">
-            <pre>{qCode}</pre>
+          <div className="my-1.5">
+            <CodeBlock code={qCode} language="tsx" />
           </div>
         )}
       </div>

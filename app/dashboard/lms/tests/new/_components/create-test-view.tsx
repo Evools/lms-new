@@ -66,6 +66,7 @@ import {
 } from "lucide-react";
 import { GroupItemDTO, GroupSubjectDTO, createTestAction } from "../../../actions";
 import { toast } from "@/components/ui/toast";
+import { CodeBlock } from "@/lib/markdown";
 import { QuestionsMiniMap } from "../../_components/questions-mini-map";
 
 interface CreateTestViewProps {
@@ -247,6 +248,7 @@ export function parseBulkQuestions(rawText: string): QuestionDraft[] {
       result.push({
         type: "TEXT",
         questionText,
+        ...(codeSnippet ? { codeSnippet } : {}),
         options: [],
         correctAnswer: ans,
         points: customPoints ?? 1,
@@ -1180,7 +1182,7 @@ export function CreateTestView({
     }
 
     const preparedQuestions = questionDrafts.map((q) => {
-      if (q.type === "CODE" && q.codeSnippet && q.codeSnippet.trim()) {
+      if (q.codeSnippet && q.codeSnippet.trim() && !q.questionText.includes("```")) {
         return {
           ...q,
           questionText: `${q.questionText.trim()}\n\`\`\`\n${q.codeSnippet.trim()}\n\`\`\``,
@@ -1393,7 +1395,7 @@ export function CreateTestView({
                   }
 
                   const parsedCode = parseQuestionCode(q.questionText);
-                  const codeToDisplay = q.type === "CODE" ? (q.codeSnippet || parsedCode.code) : parsedCode.code;
+                  const codeToDisplay = q.codeSnippet || parsedCode.code;
                   const titleToDisplay = parsedCode.title || q.questionText;
 
                   return (
@@ -1421,8 +1423,8 @@ export function CreateTestView({
                             Вопрос #{qIdx + 1}: {titleToDisplay || "Без текста"}
                           </span>
                           {codeToDisplay && (
-                            <div className="font-mono bg-slate-950 text-emerald-400 p-3 rounded-lg border text-xs leading-relaxed overflow-x-auto my-1.5">
-                              <pre className="font-mono whitespace-pre-wrap">{codeToDisplay}</pre>
+                            <div className="my-1.5">
+                              <CodeBlock code={codeToDisplay} language="tsx" />
                             </div>
                           )}
                         </div>

@@ -669,7 +669,9 @@ export function AssignmentsView({
                         {(() => {
                           const dueMeta = formatDueMeta(
                             assignment.dueDate,
-                            !canCreate && userSub?.status !== SubmissionStatus.ACCEPTED
+                            !canCreate &&
+                              userSub?.status !== SubmissionStatus.ACCEPTED &&
+                              userSub?.status !== SubmissionStatus.SUBMITTED
                           );
                           if (!dueMeta) {
                             return <span className="text-[11px] text-muted-foreground">—</span>;
@@ -968,7 +970,9 @@ export function AssignmentsView({
                       {(() => {
                         const dueMeta = formatDueMeta(
                           assignment.dueDate,
-                          !canCreate && userSub?.status !== SubmissionStatus.ACCEPTED
+                          !canCreate &&
+                            userSub?.status !== SubmissionStatus.ACCEPTED &&
+                            userSub?.status !== SubmissionStatus.SUBMITTED
                         );
                         if (!dueMeta) return null;
                         const toneClass =

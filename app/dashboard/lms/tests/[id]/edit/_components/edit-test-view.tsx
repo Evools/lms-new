@@ -60,7 +60,9 @@ import {
   Plus,
 } from "lucide-react";
 import { GroupItemDTO, GroupSubjectDTO, updateTestAction } from "@/app/dashboard/lms/actions";
+import { parseBulkQuestions } from "../../../new/_components/create-test-view";
 import { toast } from "@/components/ui/toast";
+import { CodeBlock } from "@/lib/markdown";
 import { QuestionsMiniMap } from "../../../_components/questions-mini-map";
 
 export type QuestionType =
@@ -99,98 +101,6 @@ export interface TestEditData {
   groupSubjectId: string;
   topicId: string;
   questions: QuestionDraft[];
-}
-
-export function parseBulkQuestions(rawText: string): QuestionDraft[] {
-  const result: QuestionDraft[] = [];
-  const blocks = rawText.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
-
-  for (const block of blocks) {
-    const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
-    if (lines.length === 0) continue;
-
-    let questionLine = lines[0].replace(/^(\d+[\.\)]|\#\d+|[Qq]\d+[:\.]?)\s*/, "").trim();
-    if (!questionLine) continue;
-
-    // Detect explicit points: e.g. [3], [3б], (3б), [3 балла], (3 балла), [баллы: 3], (баллы: 3), (3 pts)
-    let customPoints: number | undefined = undefined;
-    const pointsRegex = /(?:\[|\()(?:\s*(?:балл(?:а|ов)?|pts?|points?)?\s*[:=]?\s*(\d+)\s*(?:б|балл(?:а|ов)?|pts?|points?)?|\s*(\d+)\s*(?:б|балл(?:а|ов)?|pts?|points?)\s*)(?:\]|\))/i;
-    const pointsMatch = questionLine.match(pointsRegex);
-    if (pointsMatch) {
-      const parsedNum = parseInt(pointsMatch[1] || pointsMatch[2], 10);
-      if (!isNaN(parsedNum) && parsedNum > 0) {
-        customPoints = parsedNum;
-        questionLine = questionLine.replace(pointsRegex, "").trim();
-      }
-    }
-
-    const optLines = lines.slice(1);
-    if (optLines.length === 0) {
-      result.push({
-        type: "TEXT",
-        questionText: questionLine,
-        options: [],
-        correctAnswer: "",
-        points: customPoints ?? 1,
-      });
-      continue;
-    }
-
-    const options: string[] = [];
-    const correctOptions: string[] = [];
-
-    for (const optLine of optLines) {
-      let isCorrect = false;
-      let cleanOpt = optLine;
-
-      if (cleanOpt.startsWith("*") || cleanOpt.startsWith("+")) {
-        isCorrect = true;
-        cleanOpt = cleanOpt.substring(1).trim();
-      }
-
-      cleanOpt = cleanOpt.replace(/^(\([a-zA-Z0-9\*\+]\)|\[[xX \*\+]\]|[a-zA-Z0-9][\.\)]|\-)\s*/, "").trim();
-
-      if (cleanOpt.endsWith("*") || cleanOpt.endsWith("(+)") || cleanOpt.endsWith("(верно)")) {
-        isCorrect = true;
-        cleanOpt = cleanOpt.replace(/(\*|\(\+\)|\(верно\))$/, "").trim();
-      }
-
-      if (cleanOpt) {
-        options.push(cleanOpt);
-        if (isCorrect) {
-          correctOptions.push(cleanOpt);
-        }
-      }
-    }
-
-    if (correctOptions.length > 1) {
-      result.push({
-        type: "MULTIPLE",
-        questionText: questionLine,
-        options,
-        correctAnswer: JSON.stringify(correctOptions),
-        points: customPoints ?? 2,
-      });
-    } else if (correctOptions.length === 1) {
-      result.push({
-        type: "SINGLE",
-        questionText: questionLine,
-        options,
-        correctAnswer: correctOptions[0],
-        points: customPoints ?? 1,
-      });
-    } else if (options.length > 0) {
-      result.push({
-        type: "SINGLE",
-        questionText: questionLine,
-        options,
-        correctAnswer: options[0] || "",
-        points: customPoints ?? 1,
-      });
-    }
-  }
-
-  return result;
 }
 
 interface EditTestViewProps {
@@ -749,7 +659,7 @@ export function EditTestView({
     }
 
     const preparedQuestions = questionDrafts.map((q) => {
-      if (q.type === "CODE" && q.codeSnippet && q.codeSnippet.trim()) {
+      if (q.codeSnippet && q.codeSnippet.trim() && !q.questionText.includes("```")) {
         return {
           ...q,
           questionText: `${q.questionText.trim()}\n\`\`\`\n${q.codeSnippet.trim()}\n\`\`\``,
@@ -937,7 +847,7 @@ export function EditTestView({
                   }
 
                   const parsedCode = parseQuestionCode(q.questionText);
-                  const codeToDisplay = q.type === "CODE" ? (q.codeSnippet || parsedCode.code) : parsedCode.code;
+                  const codeToDisplay = q.codeSnippet || parsedCode.code;
                   const titleToDisplay = parsedCode.title || q.questionText;
 
                   return (
@@ -965,8 +875,8 @@ export function EditTestView({
                             Вопрос #{qIdx + 1}: {titleToDisplay || "Без текста"}
                           </span>
                           {codeToDisplay && (
-                            <div className="font-mono bg-slate-950 text-emerald-400 p-3 rounded-lg border text-xs leading-relaxed overflow-x-auto my-1.5">
-                              <pre className="font-mono whitespace-pre-wrap">{codeToDisplay}</pre>
+                            <div className="my-1.5">
+                              <CodeBlock code={codeToDisplay} language="tsx" />
                             </div>
                           )}
                         </div>
